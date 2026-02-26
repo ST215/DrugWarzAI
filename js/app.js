@@ -1,0 +1,379 @@
+// ============================================
+// DRUG WARZ - Main Application
+// ============================================
+
+import {
+  createGameState, buyDrug, sellDrug, travel, payDebt, depositBank, withdrawBank,
+  buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug,
+  combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
+} from './game.js';
+
+import { CITY_ITEMS } from './data.js';
+
+import {
+  renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
+  renderInventory, renderTravel, renderShop, renderPlugs, renderFinance,
+  renderCombat, renderAssignPlugOverlay, renderEvent, renderGameOver,
+  renderHighScores, renderHighScoresInline, renderHelp, renderTechStack,
+} from './ui.js';
+
+import {
+  animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
+  animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert,
+  ParticleBackground,
+} from './animations.js';
+
+// ---- DOM ----
+const $ = (sel) => document.querySelector(sel);
+const screens = {
+  title: $('#screen-title'),
+  mode: $('#screen-mode'),
+  game: $('#screen-game'),
+  gameover: $('#screen-gameover'),
+  scores: $('#screen-scores'),
+  help: $('#screen-help'),
+};
+const hud = $('#game-hud');
+const gameNav = $('#game-nav');
+const gameContent = $('#game-content');
+const eventOverlay = $('#event-overlay');
+const eventModal = $('.event-modal');
+const toastContainer = $('#toast-container');
+const techContainer = $('#tech-container');
+
+// ---- State ----
+let state = null;
+let activeTab = 'market';
+let eventQueue = [];
+let processingEvent = false;
+let currentScreen = null;
+
+// ---- Particles ----
+const particleBg = new ParticleBackground($('#particles-canvas'));
+particleBg.init(35);
+
+// ---- Tech Stack (footer) ----
+renderTechStack(techContainer);
+
+// ---- Screen Management ----
+async function showScreen(name) {
+  if (currentScreen && screens[currentScreen]) {
+    await animateScreenOut(screens[currentScreen]);
+  }
+  hud.style.display = (name === 'game') ? '' : 'none';
+  currentScreen = name;
+  animateScreenIn(screens[name]);
+}
+
+// ---- Navigation ----
+function goToTitle() {
+  const hasSave = !!loadGame();
+  renderTitleScreen(screens.title, {
+    hasSave,
+    onNewGame: goToModeSelect,
+    onContinue: () => {
+      state = loadGame();
+      if (state) { activeTab = 'market'; showScreen('game'); renderGame(); }
+    },
+    onHighScores: goToHighScores,
+    onHelp: () => {
+      renderHelp(screens.help, { onBack: goToTitle });
+      showScreen('help');
+    },
+  });
+  showScreen('title');
+}
+
+function goToModeSelect() {
+  renderModeScreen(screens.mode, {
+    onSelectMode: (mode) => {
+      state = createGameState(mode);
+      activeTab = 'market';
+      showScreen('game');
+      renderGame();
+      showToast(toastContainer, `${mode === 'classic' ? 'Classic' : 'Endless'} mode. Good luck.`, 'info');
+    },
+    onBack: goToTitle,
+  });
+  showScreen('mode');
+}
+
+function goToHighScores() {
+  renderHighScores(screens.scores, getHighScores(), { onBack: goToTitle });
+  showScreen('scores');
+}
+
+function goToGameOver() {
+  deleteSave();
+  state.score = calculateScore(state);
+  renderGameOver(screens.gameover, state, {
+    onSaveScore: (name, score, mode, days) => {
+      const scores = addHighScore(name, score, mode, days);
+      const el = screens.gameover.querySelector('#highscore-list');
+      if (el) renderHighScoresInline(el, scores);
+      showToast(toastContainer, 'Score saved!', 'success');
+    },
+    onPlayAgain: goToModeSelect,
+    onMainMenu: goToTitle,
+  });
+  showScreen('gameover');
+}
+
+// ---- Game Rendering ----
+function renderGame() {
+  if (!state) return;
+  renderHUD(hud, state);
+  renderGameNav(gameNav, activeTab, {
+    onTabChange: (tab) => { activeTab = tab; renderTab(); },
+  });
+  renderTab();
+  saveGame(state);
+}
+
+function renderTab() {
+  const handlers = {
+    onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel,
+    onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
+    onBuyWeapon: handleBuyWeapon, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
+    onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
+  };
+
+  switch (activeTab) {
+    case 'market':
+      renderMarket(gameContent, state, handlers);
+      staggerIn(gameContent, 'tbody tr');
+      break;
+    case 'inventory':
+      renderInventory(gameContent, state, handlers);
+      break;
+    case 'travel':
+      renderTravel(gameContent, state, handlers);
+      staggerIn(gameContent, '.location-card');
+      break;
+    case 'shop':
+      renderShop(gameContent, state, handlers);
+      break;
+    case 'plugs':
+      renderPlugs(gameContent, state, handlers);
+      break;
+    case 'finance':
+      renderFinance(gameContent, state, handlers);
+      break;
+    case 'help':
+      renderHelp(gameContent);
+      break;
+  }
+}
+
+// ---- Trade Handlers ----
+function handleBuy(drugId, qty) {
+  const result = buyDrug(state, drugId, qty);
+  if (result.success) {
+    playBuy();
+    showToast(toastContainer, result.message, 'success');
+    const row = gameContent.querySelector(`tr[data-drug="${drugId}"]`);
+    if (row) flashElement(row, 'rgba(52,199,89,0.15)');
+  } else {
+    shake(gameContent);
+    showToast(toastContainer, result.message, 'error');
+  }
+  renderGame();
+}
+
+function handleSell(drugId, qty) {
+  const result = sellDrug(state, drugId, qty);
+  if (result.success) {
+    playSell();
+    showToast(toastContainer, result.message, 'success');
+    const cashEl = document.getElementById('hud-cash');
+    if (cashEl) pulse(cashEl);
+  } else {
+    shake(gameContent);
+    showToast(toastContainer, result.message, 'error');
+  }
+  renderGame();
+}
+
+// ---- Travel ----
+function handleTravel(locationId) {
+  playTravel();
+  const result = travel(state, locationId);
+
+  if (!result.success) {
+    showToast(toastContainer, result.message || 'Cannot travel there.', 'error');
+    return;
+  }
+
+  // Separate combat events from regular events
+  const combatEvents = result.events.filter(e => e.type === 'combat');
+  const otherEvents = result.events.filter(e => e.type !== 'combat');
+
+  if (otherEvents.length > 0) eventQueue.push(...otherEvents);
+
+  activeTab = 'market';
+  renderGame();
+  showToast(toastContainer, `Arrived in ${state.location.name}. Day ${state.day}.`, 'info');
+
+  // Handle combat first, then other events
+  if (combatEvents.length > 0) {
+    showCombat();
+  } else if (eventQueue.length > 0) {
+    processEventQueue();
+  }
+
+  if (state.gameOver && combatEvents.length === 0 && eventQueue.length === 0) {
+    goToGameOver();
+  }
+}
+
+// ---- Finance ----
+function handleDeposit(amount) {
+  const r = depositBank(state, amount);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
+function handleWithdraw(amount) {
+  const r = withdrawBank(state, amount);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
+function handlePayDebt(amount) {
+  const r = payDebt(state, amount);
+  if (r.success) { showToast(toastContainer, r.message, 'success'); if (state.debt <= 0) pulse(hud); }
+  else showToast(toastContainer, r.message, 'error');
+  renderGame();
+}
+
+// ---- Shop ----
+function handleBuyWeapon(weaponId) {
+  const r = buyWeapon(state, weaponId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+function handleBuyProperty(propertyId) {
+  const r = buyProperty(state, propertyId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+function handleBuyItem(itemId) {
+  const item = CITY_ITEMS.find(i => i.id === itemId);
+  if (!item) return;
+  const r = applyCityItem(state, item);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+
+// ---- Plugs ----
+function handleHirePlug(plugTypeId) {
+  const r = hirePlug(state, plugTypeId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
+function handleCollectPlug(plugId) {
+  const r = collectFromPlug(state, plugId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playSell();
+  renderGame();
+}
+function handleAssignPlug(plugId) {
+  renderAssignPlugOverlay(eventOverlay, state, plugId, {
+    onConfirmAssign: (pid, drugId, qty) => {
+      const r = assignDrugsToPlug(state, pid, drugId, qty);
+      showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+      animateEventOut(eventOverlay, eventModal);
+      renderGame();
+    },
+  });
+  animateEventIn(eventOverlay, eventModal);
+
+  // Dismiss button
+  const dismissBtn = eventModal.querySelector('#btn-dismiss-event');
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', () => animateEventOut(eventOverlay, eventModal), { once: true });
+  }
+}
+
+// ---- Combat ----
+function showCombat() {
+  if (!state.combat) return;
+  playAlert();
+  renderCombat(eventOverlay, state);
+  animateEventIn(eventOverlay, eventModal);
+  bindCombatButtons();
+}
+
+function bindCombatButtons() {
+  const fightBtn = eventModal.querySelector('#combat-fight');
+  const runBtn = eventModal.querySelector('#combat-run');
+  const bribeBtn = eventModal.querySelector('#combat-bribe');
+
+  const handleAction = (action) => {
+    const result = combatAction(state, action);
+    if (!result) return;
+
+    if (result.result === 'win' || result.result === 'fled' || result.result === 'bribed') {
+      // Combat over - show result briefly then close
+      renderCombat(eventOverlay, state); // won't render since combat is null
+      const modal = eventModal;
+      const resultTitle = result.result === 'win' ? 'VICTORY' : result.result === 'fled' ? 'ESCAPED' : 'BRIBED';
+      const resultClass = result.result === 'win' ? 'success' : 'info';
+      modal.innerHTML = `
+        <div class="event-title ${resultClass}">${resultTitle}</div>
+        <div class="combat-log" style="background:var(--bg-input);border-radius:6px;padding:0.75rem;margin-bottom:1rem;font-size:0.85rem;text-align:left;">
+          ${result.log.map(l => `<div>${l}</div>`).join('')}
+        </div>
+        <button class="btn btn-primary" id="btn-dismiss-event">Continue</button>
+      `;
+      modal.querySelector('#btn-dismiss-event').addEventListener('click', async () => {
+        await animateEventOut(eventOverlay, eventModal);
+        renderGame();
+        if (state.gameOver) { goToGameOver(); return; }
+        if (eventQueue.length > 0) processEventQueue();
+      }, { once: true });
+    } else if (result.result === 'continue') {
+      // Still fighting
+      renderCombat(eventOverlay, state);
+      bindCombatButtons();
+      if (state.gameOver) {
+        // Dead
+        setTimeout(async () => {
+          await animateEventOut(eventOverlay, eventModal);
+          goToGameOver();
+        }, 1500);
+      }
+    }
+  };
+
+  fightBtn?.addEventListener('click', () => handleAction('fight'), { once: true });
+  runBtn?.addEventListener('click', () => handleAction('run'), { once: true });
+  bribeBtn?.addEventListener('click', () => handleAction('bribe'), { once: true });
+}
+
+// ---- Event Queue ----
+function processEventQueue(onAllDone) {
+  if (processingEvent || eventQueue.length === 0) { if (onAllDone) onAllDone(); return; }
+  processingEvent = true;
+
+  const event = eventQueue.shift();
+  playAlert();
+  renderEvent(eventOverlay, event);
+  animateEventIn(eventOverlay, eventModal);
+
+  const dismissBtn = eventModal.querySelector('#btn-dismiss-event');
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', async () => {
+      await animateEventOut(eventOverlay, eventModal);
+      processingEvent = false;
+      renderGame();
+      if (state.gameOver) { eventQueue = []; goToGameOver(); return; }
+      if (eventQueue.length > 0) processEventQueue(onAllDone);
+      else if (onAllDone) onAllDone();
+    }, { once: true });
+  }
+}
+
+// ---- Start ----
+goToTitle();

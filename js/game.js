@@ -1,0 +1,791 @@
+// ============================================
+// DRUG WARZ - Game Engine
+// ============================================
+
+import {
+  DRUGS,
+  LOCATIONS,
+  RANDOM_EVENTS,
+  GOVERNMENT_STRIKE_EVENTS,
+  ENCOUNTER_TYPES,
+  WEAPONS,
+  PROPERTIES,
+  PLUG_TYPES,
+  LOAN_SHARK,
+  GAME_CONFIG,
+} from './data.js';
+
+// ---- Utility ----
+function rand(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+// ---- State Factory ----
+export function createGameState(mode = 'classic') {
+  const config = GAME_CONFIG[mode];
+  const startLocation = LOCATIONS.find(l => l.id === 'atlanta') || pick(LOCATIONS.filter(l => l.region === 'usa'));
+  const prices = generatePrices(startLocation);
+
+  return {
+    mode,
+    day: 1,
+    maxDays: config.maxDays,
+    cash: config.startingCash,
+    debt: config.startingDebt,
+    bank: 0,
+    health: config.startingHealth,
+    maxHealth: 100,
+    armor: 0,
+    inventorySize: config.inventorySize,
+    inventory: {},
+    location: startLocation,
+    prices,
+    priceHistory: {},
+    // Weapon
+    weapon: WEAPONS[0], // fists
+    // Properties owned: { locationId: [propertyId, ...] }
+    properties: {},
+    totalPropertyIncome: 0,
+    // Plugs
+    plugs: [], // { type, drugId, drugQty, daysLeft, earnings, status }
+    // Fentanyl
+    fentanylMoved: 0,
+    fentanylHeat: 0,
+    governmentStrikes: 0,
+    // Stats
+    totalBuys: 0,
+    totalSells: 0,
+    totalProfit: 0,
+    highestCash: config.startingCash,
+    kills: 0,
+    // Combat state (transient)
+    combat: null,
+    // Events log
+    eventsLog: [],
+    // Game over
+    gameOver: false,
+    gameOverReason: '',
+    score: 0,
+  };
+}
+
+// ---- Price Generation ----
+export function generatePrices(location) {
+  const prices = {};
+  for (const drug of DRUGS) {
+    let base = rand(drug.minPrice, drug.maxPrice);
+    const mod = location.priceModifiers?.[drug.id];
+    if (mod) base = Math.round(base * mod);
+    const variance = 1 + (Math.random() - 0.5) * drug.volatility;
+    base = Math.round(base * variance);
+    prices[drug.id] = clamp(base, Math.round(drug.minPrice * 0.1), Math.round(drug.maxPrice * 4));
+  }
+  return prices;
+}
+
+// ---- Inventory Helpers ----
+export function getInventoryCount(state) {
+  return Object.values(state.inventory).reduce((sum, qty) => sum + qty, 0);
+}
+
+export function getInventorySpace(state) {
+  return state.inventorySize - getInventoryCount(state);
+}
+
+export function getInventoryValue(state) {
+  let total = 0;
+  for (const [drugId, qty] of Object.entries(state.inventory)) {
+    total += (state.prices[drugId] || 0) * qty;
+  }
+  return total;
+}
+
+export function getNetWorth(state) {
+  return state.cash + state.bank + getInventoryValue(state) - state.debt;
+}
+
+// ---- Property Helpers ----
+export function getOwnedProperties(state) {
+  const all = [];
+  for (const [locId, propIds] of Object.entries(state.properties)) {
+    for (const propId of propIds) {
+      const prop = PROPERTIES.find(p => p.id === propId);
+      if (prop) all.push({ ...prop, locationId: locId });
+    }
+  }
+  return all;
+}
+
+export function getDailyPropertyIncome(state) {
+  return getOwnedProperties(state).reduce((sum, p) => sum + p.incomePerDay, 0);
+}
+
+export function getTotalStorageBonus(state) {
+  return getOwnedProperties(state).reduce((sum, p) => sum + p.storageBonus, 0);
+}
+
+// ---- Actions: Buy/Sell ----
+export function buyDrug(state, drugId, quantity) {
+  const price = state.prices[drugId];
+  const totalCost = price * quantity;
+  const space = getInventorySpace(state);
+
+  if (quantity > space) return { success: false, message: 'Not enough inventory space!' };
+  if (totalCost > state.cash) return { success: false, message: 'Not enough cash!' };
+
+  state.cash -= totalCost;
+  state.inventory[drugId] = (state.inventory[drugId] || 0) + quantity;
+  state.totalBuys += totalCost;
+
+  if (drugId === 'fentanyl') {
+    state.fentanylMoved += quantity;
+    state.fentanylHeat = clamp(state.fentanylHeat + quantity * 8, 0, 100);
+  }
+
+  return { success: true, message: `Bought ${quantity} ${getDrugName(drugId)} for $${totalCost.toLocaleString()}` };
+}
+
+export function sellDrug(state, drugId, quantity) {
+  const owned = state.inventory[drugId] || 0;
+  if (quantity > owned) return { success: false, message: "You don't have that much!" };
+
+  const price = state.prices[drugId];
+  const totalRevenue = price * quantity;
+
+  state.cash += totalRevenue;
+  state.inventory[drugId] -= quantity;
+  if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+
+  state.totalSells += totalRevenue;
+  state.totalProfit += totalRevenue;
+
+  if (drugId === 'fentanyl') {
+    state.fentanylMoved += quantity;
+    state.fentanylHeat = clamp(state.fentanylHeat + quantity * 10, 0, 100);
+  }
+
+  state.highestCash = Math.max(state.highestCash, state.cash);
+  return { success: true, message: `Sold ${quantity} ${getDrugName(drugId)} for $${totalRevenue.toLocaleString()}` };
+}
+
+// ---- Actions: Finance ----
+export function payDebt(state, amount) {
+  const payment = Math.min(amount, state.cash, state.debt);
+  if (payment <= 0) return { success: false, message: 'Nothing to pay!' };
+  state.cash -= payment;
+  state.debt -= payment;
+  return {
+    success: true,
+    message: state.debt <= 0
+      ? LOAN_SHARK.messages.paid
+      : `Paid $${payment.toLocaleString()}. Remaining: $${state.debt.toLocaleString()}`,
+  };
+}
+
+export function depositBank(state, amount) {
+  const deposit = Math.min(amount, state.cash);
+  if (deposit <= 0) return { success: false, message: 'No cash to deposit!' };
+  state.cash -= deposit;
+  state.bank += deposit;
+  return { success: true, message: `Deposited $${deposit.toLocaleString()}.` };
+}
+
+export function withdrawBank(state, amount) {
+  const withdrawal = Math.min(amount, state.bank);
+  if (withdrawal <= 0) return { success: false, message: 'Nothing in the bank!' };
+  state.bank -= withdrawal;
+  state.cash += withdrawal;
+  return { success: true, message: `Withdrew $${withdrawal.toLocaleString()}.` };
+}
+
+// ---- Actions: Buy Weapon ----
+export function buyWeapon(state, weaponId) {
+  const weapon = WEAPONS.find(w => w.id === weaponId);
+  if (!weapon) return { success: false, message: 'Weapon not found.' };
+  if (weapon.price > state.cash) return { success: false, message: 'Not enough cash!' };
+  if (state.weapon.id === weaponId) return { success: false, message: 'You already have this weapon.' };
+  state.cash -= weapon.price;
+  state.weapon = weapon;
+  return { success: true, message: `Bought ${weapon.name}. Locked and loaded.` };
+}
+
+// ---- Actions: Buy Property ----
+export function buyProperty(state, propertyId) {
+  const prop = PROPERTIES.find(p => p.id === propertyId);
+  if (!prop) return { success: false, message: 'Property not found.' };
+  if (prop.price > state.cash) return { success: false, message: 'Not enough cash!' };
+
+  const locId = state.location.id;
+  if (!state.properties[locId]) state.properties[locId] = [];
+
+  // Check if already owned at this location
+  if (state.properties[locId].includes(propertyId)) {
+    return { success: false, message: 'You already own this here!' };
+  }
+
+  state.cash -= prop.price;
+  state.properties[locId].push(propertyId);
+  state.inventorySize += prop.storageBonus;
+
+  return { success: true, message: `Bought ${prop.name} in ${state.location.name}! +${prop.storageBonus} storage.` };
+}
+
+// ---- Actions: Buy City Item ----
+export function buyCityItem(state, itemId) {
+  const { CITY_ITEMS } = require('./data.js');
+  // Import workaround - we'll use a direct import at top level instead
+  return { success: false, message: 'Not implemented' };
+}
+
+// Standalone function for city items
+export function applyCityItem(state, item) {
+  if (item.price > state.cash) return { success: false, message: 'Not enough cash!' };
+  state.cash -= item.price;
+
+  switch (item.effect) {
+    case 'armor':
+      state.armor = Math.min(state.armor + item.value, 100);
+      return { success: true, message: `${item.name} equipped! Armor: ${state.armor}` };
+    case 'heat_reduce':
+      state.fentanylHeat = clamp(state.fentanylHeat - item.value, 0, 100);
+      return { success: true, message: `${item.name} used! Heat reduced by ${item.value}.` };
+    case 'heal':
+      state.health = clamp(state.health + item.value, 0, state.maxHealth);
+      return { success: true, message: `${item.name} used! Health restored by ${item.value}.` };
+    case 'bribe_discount':
+      // Stored as flag
+      state.hasBribeKit = true;
+      return { success: true, message: `${item.name} acquired! Bribe costs halved.` };
+    case 'travel_discount':
+      state.hasSpeedBoat = true;
+      return { success: true, message: `${item.name} acquired! International travel 50% cheaper.` };
+    default:
+      return { success: true, message: `${item.name} acquired!` };
+  }
+}
+
+// ---- Actions: Hire Plug ----
+export function hirePlug(state, plugTypeId) {
+  const plugType = PLUG_TYPES.find(p => p.id === plugTypeId);
+  if (!plugType) return { success: false, message: 'Invalid plug type.' };
+  if (plugType.hireCost > state.cash) return { success: false, message: 'Not enough cash to hire!' };
+
+  state.cash -= plugType.hireCost;
+  state.plugs.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    type: plugTypeId,
+    name: generatePlugName(),
+    drugId: null,
+    drugQty: 0,
+    earnings: 0,
+    daysActive: 0,
+    status: 'idle', // idle, working, busted, fled
+  });
+
+  return { success: true, message: `Hired ${plugType.name}. Put them to work.` };
+}
+
+export function assignDrugsToPlug(state, plugId, drugId, qty) {
+  const plug = state.plugs.find(p => p.id === plugId);
+  if (!plug) return { success: false, message: 'Plug not found.' };
+  if (plug.status !== 'idle') return { success: false, message: `This plug is ${plug.status}.` };
+  const owned = state.inventory[drugId] || 0;
+  if (qty > owned) return { success: false, message: "You don't have that much product." };
+
+  state.inventory[drugId] -= qty;
+  if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+
+  plug.drugId = drugId;
+  plug.drugQty = qty;
+  plug.earnings = 0;
+  plug.daysActive = 0;
+  plug.status = 'working';
+
+  const drugName = getDrugName(drugId);
+  return { success: true, message: `Gave ${qty} ${drugName} to ${plug.name}. They're on the streets.` };
+}
+
+export function collectFromPlug(state, plugId) {
+  const plug = state.plugs.find(p => p.id === plugId);
+  if (!plug) return { success: false, message: 'Plug not found.' };
+  if (plug.earnings <= 0) return { success: false, message: 'Nothing to collect.' };
+
+  const amount = plug.earnings;
+  state.cash += amount;
+  plug.earnings = 0;
+
+  if (plug.drugQty <= 0) {
+    plug.status = 'idle';
+    plug.drugId = null;
+  }
+
+  return { success: true, message: `Collected $${amount.toLocaleString()} from ${plug.name}.` };
+}
+
+// ---- Plug Processing (per day) ----
+function processPlugs(state) {
+  const messages = [];
+
+  for (const plug of state.plugs) {
+    if (plug.status !== 'working' || !plug.drugId || plug.drugQty <= 0) continue;
+
+    const plugType = PLUG_TYPES.find(p => p.id === plug.type);
+    if (!plugType) continue;
+
+    plug.daysActive++;
+
+    // Check if busted
+    if (Math.random() < plugType.bustChance) {
+      plug.status = 'busted';
+      plug.drugQty = 0;
+      messages.push({ type: 'plug', title: '🚔 PLUG BUSTED', message: `${plug.name} got arrested! Product lost.` });
+      continue;
+    }
+
+    // Check loyalty / flee
+    const loyaltyCheck = plugType.loyalty - (plug.daysActive * 0.01);
+    if (Math.random() > loyaltyCheck && plug.earnings > 500) {
+      plug.status = 'fled';
+      messages.push({ type: 'plug', title: '🏃 PLUG FLED', message: `${plug.name} ran off with $${plug.earnings.toLocaleString()}!` });
+      plug.earnings = 0;
+      plug.drugQty = 0;
+      continue;
+    }
+
+    // Sell some product
+    const sellQty = Math.max(1, Math.floor(plug.drugQty * plugType.sellSpeed));
+    const actualSell = Math.min(sellQty, plug.drugQty);
+    const drug = DRUGS.find(d => d.id === plug.drugId);
+    if (!drug) continue;
+
+    const avgPrice = (drug.minPrice + drug.maxPrice) / 2;
+    const salePrice = avgPrice * (0.7 + Math.random() * 0.6); // some variance
+    const revenue = Math.round(actualSell * salePrice);
+    const skimmed = Math.round(revenue * plugType.skimRate);
+
+    plug.drugQty -= actualSell;
+    plug.earnings += revenue - skimmed;
+
+    // Pay daily
+    if (state.cash >= plugType.dailyPay) {
+      state.cash -= plugType.dailyPay;
+    }
+  }
+
+  // Clean up busted/fled plugs after 3 days
+  state.plugs = state.plugs.filter(p => {
+    if (p.status === 'busted' || p.status === 'fled') return false;
+    return true;
+  });
+
+  return messages;
+}
+
+// ---- Travel ----
+export function travel(state, locationId) {
+  const newLocation = LOCATIONS.find(l => l.id === locationId);
+  if (!newLocation || newLocation.id === state.location.id) {
+    return { success: false, events: [] };
+  }
+
+  // Travel cost for international
+  let travelCost = newLocation.travelCost || 0;
+  if (state.hasSpeedBoat && newLocation.region !== 'usa') {
+    travelCost = Math.round(travelCost * 0.5);
+  }
+  if (travelCost > state.cash) {
+    return { success: false, events: [], message: `Not enough cash! Travel costs $${travelCost.toLocaleString()}.` };
+  }
+  state.cash -= travelCost;
+
+  state.location = newLocation;
+  state.day += 1;
+
+  // Price history
+  for (const drug of DRUGS) {
+    if (!state.priceHistory[drug.id]) state.priceHistory[drug.id] = [];
+    state.priceHistory[drug.id].push(state.prices[drug.id]);
+    if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
+  }
+
+  // New prices
+  state.prices = generatePrices(newLocation);
+
+  // Debt interest
+  if (state.debt > 0) {
+    state.debt = Math.round(state.debt * (1 + LOAN_SHARK.interestRate));
+  }
+
+  // Property income
+  const dailyIncome = getDailyPropertyIncome(state);
+  if (dailyIncome > 0) {
+    state.cash += dailyIncome;
+    state.totalPropertyIncome += dailyIncome;
+  }
+
+  // Fentanyl heat decay
+  state.fentanylHeat = clamp(state.fentanylHeat - 3, 0, 100);
+
+  // Process plugs
+  const plugEvents = processPlugs(state);
+
+  // Process random events
+  const events = [...plugEvents, ...processEvents(state)];
+
+  // Check combat encounter
+  const combatEvent = checkCombatEncounter(state);
+  if (combatEvent) {
+    events.push(combatEvent);
+  }
+
+  // Game over checks
+  if (state.mode === 'classic' && state.day > state.maxDays) {
+    state.gameOver = true;
+    state.gameOverReason = "Time's up! 30 days are over.";
+    state.score = calculateScore(state);
+  }
+  if (state.health <= 0) {
+    state.gameOver = true;
+    state.gameOverReason = 'You died on the streets.';
+    state.score = calculateScore(state);
+  }
+
+  state.highestCash = Math.max(state.highestCash, state.cash);
+  return { success: true, events };
+}
+
+// ---- Combat ----
+function checkCombatEncounter(state) {
+  const loc = state.location;
+  const encounterChance = loc.dangerLevel * 0.04; // 4% per danger level
+
+  if (Math.random() > encounterChance) return null;
+
+  // Pick appropriate encounter for this region
+  let candidates = ENCOUNTER_TYPES.filter(e => {
+    if (!e.region) return true; // universal encounters
+    if (e.region === 'international' && loc.region !== 'usa') return true;
+    return e.region === loc.region;
+  });
+
+  if (candidates.length === 0) candidates = ENCOUNTER_TYPES.filter(e => !e.region);
+  const encounter = pick(candidates);
+
+  // Create combat state
+  state.combat = {
+    encounter: encounter,
+    enemyHP: encounter.enemyHP,
+    enemyMaxHP: encounter.enemyHP,
+    playerTurn: true,
+    log: [encounter.description],
+    resolved: false,
+    result: null,
+  };
+
+  return {
+    type: 'combat',
+    title: `${encounter.emoji} ${encounter.name}`,
+    message: encounter.description,
+    encounter,
+  };
+}
+
+export function combatAction(state, action) {
+  if (!state.combat || state.combat.resolved) return null;
+
+  const combat = state.combat;
+  const enc = combat.encounter;
+  const weapon = state.weapon;
+  const log = [];
+
+  switch (action) {
+    case 'fight': {
+      // Player attacks
+      if (Math.random() < weapon.accuracy) {
+        const dmg = weapon.damage + rand(-5, 5);
+        combat.enemyHP -= dmg;
+        log.push(`You hit with ${weapon.name} for ${dmg} damage!`);
+      } else {
+        log.push(`You missed with ${weapon.name}!`);
+      }
+
+      // Check enemy dead
+      if (combat.enemyHP <= 0) {
+        combat.resolved = true;
+        combat.result = 'win';
+        const loot = rand(enc.lootCash.min, enc.lootCash.max);
+        state.cash += loot;
+        state.kills++;
+        log.push(`Enemy down! Looted $${loot.toLocaleString()}.`);
+        combat.log.push(...log);
+        state.combat = null;
+        return { result: 'win', log };
+      }
+
+      // Enemy attacks
+      if (Math.random() < enc.enemyAccuracy) {
+        let dmg = enc.enemyDamage + rand(-3, 3);
+        // Armor absorbs first
+        if (state.armor > 0) {
+          const absorbed = Math.min(dmg, state.armor);
+          state.armor -= absorbed;
+          dmg -= absorbed;
+          if (absorbed > 0) log.push(`Armor absorbed ${absorbed} damage.`);
+        }
+        state.health = clamp(state.health - dmg, 0, state.maxHealth);
+        log.push(`Enemy hits you for ${dmg} damage! (HP: ${state.health})`);
+      } else {
+        log.push('Enemy missed!');
+      }
+
+      if (state.health <= 0) {
+        combat.resolved = true;
+        combat.result = 'dead';
+        log.push('You are dead.');
+        state.gameOver = true;
+        state.gameOverReason = `Killed by ${enc.name}.`;
+        state.score = calculateScore(state);
+      }
+
+      combat.log.push(...log);
+      return { result: 'continue', log };
+    }
+
+    case 'run': {
+      if (Math.random() < enc.fleeChance) {
+        combat.resolved = true;
+        combat.result = 'fled';
+        log.push("You got away!");
+        combat.log.push(...log);
+        state.combat = null;
+        return { result: 'fled', log };
+      } else {
+        log.push("Couldn't escape!");
+        // Enemy gets a free hit
+        if (Math.random() < enc.enemyAccuracy) {
+          let dmg = enc.enemyDamage + rand(-3, 3);
+          if (state.armor > 0) {
+            const absorbed = Math.min(dmg, state.armor);
+            state.armor -= absorbed;
+            dmg -= absorbed;
+          }
+          state.health = clamp(state.health - dmg, 0, state.maxHealth);
+          log.push(`Enemy hits you for ${dmg} while fleeing! (HP: ${state.health})`);
+        }
+        if (state.health <= 0) {
+          combat.resolved = true;
+          combat.result = 'dead';
+          state.gameOver = true;
+          state.gameOverReason = `Killed trying to run from ${enc.name}.`;
+          state.score = calculateScore(state);
+        }
+        combat.log.push(...log);
+        return { result: 'continue', log };
+      }
+    }
+
+    case 'bribe': {
+      if (enc.bribeCost <= 0) {
+        log.push("They can't be bribed!");
+        combat.log.push(...log);
+        return { result: 'continue', log };
+      }
+      let cost = Math.round(state.cash * enc.bribeCost);
+      if (state.hasBribeKit) cost = Math.round(cost * 0.5);
+      if (cost > state.cash) {
+        log.push("You don't have enough cash to bribe!");
+        combat.log.push(...log);
+        return { result: 'continue', log };
+      }
+      state.cash -= cost;
+      combat.resolved = true;
+      combat.result = 'bribed';
+      log.push(`Paid $${cost.toLocaleString()} bribe. They let you go.`);
+      combat.log.push(...log);
+      state.combat = null;
+      return { result: 'bribed', log };
+    }
+
+    default:
+      return null;
+  }
+}
+
+// ---- Event Processing ----
+function processEvents(state) {
+  const triggered = [];
+
+  // Government strike (fentanyl heat) - only OUTSIDE the US
+  if (state.location.region !== 'usa' && state.fentanylHeat >= 70 && Math.random() < (state.fentanylHeat / 100)) {
+    const strike = pick(GOVERNMENT_STRIKE_EVENTS);
+    applyGovernmentStrike(state, strike);
+    triggered.push({ type: 'government_strike', ...strike });
+    state.governmentStrikes++;
+    return triggered;
+  }
+
+  // Loan shark
+  if (state.debt > LOAN_SHARK.violenceThreshold) {
+    const damage = rand(10, 25);
+    state.health -= damage;
+    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: `${LOAN_SHARK.messages.violent} (-${damage} HP)` });
+  } else if (state.debt > LOAN_SHARK.warningThreshold) {
+    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.warning });
+  }
+
+  // Random events (one per day max)
+  for (const event of RANDOM_EVENTS) {
+    if (Math.random() < event.probability) {
+      const result = applyRandomEvent(state, event);
+      if (result) {
+        triggered.push(result);
+        break;
+      }
+    }
+  }
+
+  return triggered;
+}
+
+function applyGovernmentStrike(state, strike) {
+  delete state.inventory['fentanyl'];
+  const cashLost = Math.round(state.cash * strike.cashLoss);
+  state.cash -= cashLost;
+  state.health = clamp(state.health - strike.healthLoss, 0, 100);
+  state.fentanylHeat = clamp(state.fentanylHeat - 40, 0, 100);
+  state.eventsLog.push({ day: state.day, event: strike.title, cashLost, healthLost: strike.healthLoss });
+}
+
+function applyRandomEvent(state, event) {
+  const result = { type: event.type, title: event.title, details: [] };
+
+  switch (event.effect) {
+    case 'price_multiply': {
+      let targetDrug;
+      if (event.targetDrugs) {
+        targetDrug = DRUGS.find(d => d.id === pick(event.targetDrugs));
+      } else if (event.targetCategory) {
+        targetDrug = pick(DRUGS.filter(d => d.category === event.targetCategory));
+      } else {
+        targetDrug = pick(DRUGS);
+      }
+      state.prices[targetDrug.id] = Math.round(state.prices[targetDrug.id] * event.multiplier);
+      result.message = event.getMessage(targetDrug);
+      break;
+    }
+    case 'reveal_prices': {
+      result.message = event.message;
+      const otherLocs = LOCATIONS.filter(l => l.id !== state.location.id);
+      const tipLoc = pick(otherLocs);
+      const tipPrices = generatePrices(tipLoc);
+      let bestDeal = null, bestProfit = 0;
+      for (const drug of DRUGS) {
+        const profit = tipPrices[drug.id] - state.prices[drug.id];
+        if (profit > bestProfit) { bestProfit = profit; bestDeal = { drug: drug.name, location: tipLoc.name, price: tipPrices[drug.id] }; }
+      }
+      if (bestDeal) result.details.push(`"${bestDeal.drug} going for $${bestDeal.price.toLocaleString()} in ${bestDeal.location}!"`);
+      break;
+    }
+    case 'free_drugs': {
+      const space = getInventorySpace(state);
+      if (space <= 0) return null;
+      const freeDrug = pick(DRUGS.filter(d => d.category !== 'extreme'));
+      const qty = clamp(rand(event.amount.min, event.amount.max), 1, space);
+      state.inventory[freeDrug.id] = (state.inventory[freeDrug.id] || 0) + qty;
+      result.message = event.getMessage(freeDrug);
+      result.details.push(`+${qty} ${freeDrug.name}`);
+      break;
+    }
+    case 'free_cash': {
+      const amount = rand(event.amount.min, event.amount.max);
+      state.cash += amount;
+      result.message = `${event.message} +$${amount.toLocaleString()}!`;
+      break;
+    }
+    case 'expand_inventory': {
+      state.inventorySize += event.amount;
+      result.message = event.message;
+      result.details.push(`Inventory expanded to ${state.inventorySize} slots!`);
+      break;
+    }
+    default:
+      return null;
+  }
+
+  state.eventsLog.push({ day: state.day, event: result.title });
+  return result;
+}
+
+// ---- Scoring ----
+export function calculateScore(state) {
+  const netWorth = getNetWorth(state);
+  let score = Math.max(0, netWorth);
+  if (state.debt <= 0) score += 5000;
+  score += state.governmentStrikes > 0 ? 0 : 2000;
+  score += state.health * 50;
+  score += state.kills * 200;
+  score += getOwnedProperties(state).length * 1000;
+  if (state.mode === 'classic') score = Math.round(score * 1.5);
+  return Math.round(score);
+}
+
+// ---- Save/Load ----
+export function saveGame(state) {
+  try {
+    const s = { ...state };
+    // Store location as id for serialization
+    s.locationId = s.location.id;
+    localStorage.setItem('drugwarz_save', JSON.stringify(s));
+    return true;
+  } catch { return false; }
+}
+
+export function loadGame() {
+  try {
+    const data = localStorage.getItem('drugwarz_save');
+    if (!data) return null;
+    const state = JSON.parse(data);
+    state.location = LOCATIONS.find(l => l.id === (state.locationId || state.location?.id)) || LOCATIONS[0];
+    // Restore weapon object
+    if (state.weapon?.id) state.weapon = WEAPONS.find(w => w.id === state.weapon.id) || WEAPONS[0];
+    return state;
+  } catch { return null; }
+}
+
+export function deleteSave() {
+  localStorage.removeItem('drugwarz_save');
+}
+
+export function getHighScores() {
+  try { return JSON.parse(localStorage.getItem('drugwarz_highscores') || '[]'); }
+  catch { return []; }
+}
+
+export function addHighScore(name, score, mode, days) {
+  const scores = getHighScores();
+  scores.push({ name, score, mode, days, date: new Date().toISOString() });
+  scores.sort((a, b) => b.score - a.score);
+  const top = scores.slice(0, 10);
+  localStorage.setItem('drugwarz_highscores', JSON.stringify(top));
+  return top;
+}
+
+// ---- Helpers ----
+function getDrugName(drugId) {
+  return DRUGS.find(d => d.id === drugId)?.name || drugId;
+}
+
+export function getDrugById(id) {
+  return DRUGS.find(d => d.id === id);
+}
+
+const PLUG_NAMES = ['Rico', 'Slim', 'Dex', 'Mookie', 'T-Bone', 'Ghost', 'Viper', 'Ace', 'Blaze', 'Shadow', 'Smoke', 'Dice', 'Razor', 'Jinx', 'Cypher', 'Duke', 'Rook', 'Flint', 'Cruz', 'Nova'];
+function generatePlugName() {
+  return pick(PLUG_NAMES);
+}
