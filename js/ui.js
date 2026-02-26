@@ -146,9 +146,16 @@ export function renderGameNav(navEl, activeTab, handlers) {
     { id: 'team', label: 'Team' },
     { id: 'plugs', label: 'Plugs' },
     { id: 'finance', label: 'Bank' },
+    { id: 'stats', label: 'Stats' },
     { id: 'help', label: '?' },
   ];
   navEl.innerHTML = '';
+  // Home link
+  const homeLink = document.createElement('a');
+  homeLink.href = '/';
+  homeLink.className = 'nav-home-link';
+  homeLink.textContent = 'DRUG WARZ';
+  navEl.appendChild(homeLink);
   for (const tab of tabs) {
     const btn = document.createElement('button');
     btn.className = `nav-btn ${tab.id === activeTab ? 'active' : ''}`;
@@ -196,8 +203,11 @@ export function renderMarket(container, state, handlers) {
     // Session range
     const rangeHtml = `<div class="bloomberg-range"><span class="range-label">H:</span>${money(high)} <span class="range-label">L:</span>${money(low)}</div>`;
 
-    // Purity display
-    const purityHtml = purity ? `<span class="drug-purity">${purity}% pure</span>` : '';
+    // Purity display with color coding
+    let purityColor = 'var(--red)';
+    if (purity >= 70) purityColor = 'var(--green)';
+    else if (purity >= 50) purityColor = 'var(--yellow)';
+    const purityHtml = purity ? `<span class="drug-purity" style="color:${purityColor}" title="Purity affects sell price">${purity}% pure</span>` : '';
 
     // Position info (if owned)
     let positionHtml = '';
@@ -243,7 +253,7 @@ export function renderMarket(container, state, handlers) {
         <td>
           <div class="drug-actions">
             <button class="btn btn-small qty-btn" data-action="dec" data-drug="${drug.id}">−</button>
-            <input type="number" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}">
+            <input type="number" inputmode="numeric" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}">
             <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
             <button class="btn btn-small btn-danger" data-action="sell" data-drug="${drug.id}" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
@@ -254,11 +264,14 @@ export function renderMarket(container, state, handlers) {
       </tr>`;
   }
 
+  const territoryHere = state.territories?.[state.location.id];
+  const territoryBadge = territoryHere ? ' &nbsp;|&nbsp; <span class="territory-badge">🏴 Territory -10% buys</span>' : '';
+
   container.innerHTML = `
     ${logHtml}
     <div class="market-bar">
       <div class="inventory-stats">
-        Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}
+        Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}${territoryBadge}
       </div>
       <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay the Night</button>
     </div>
@@ -609,18 +622,22 @@ export function renderPlugs(container, state, handlers) {
       const drugName = plug.drugId ? (getDrugById(plug.drugId)?.name || plug.drugId) : 'None';
       const statusColors = { idle: 'var(--text-secondary)', working: 'var(--green)', busted: 'var(--red)', fled: 'var(--orange)' };
 
+      const fledInfo = plug.status === 'fled' && plug.huntAvailable
+        ? `Stole ${money(plug.stolenEarnings || 0)}. Can be hunted down.`
+        : '';
       plugRows += `
         <div class="shop-item">
           <div class="shop-item-info">
             <span style="font-size:1.3rem;">${pt?.emoji || '👤'}</span>
             <div>
               <div class="shop-item-name">${plug.name} <span style="color:${statusColors[plug.status]};font-size:0.8rem;">[${plug.status}]</span></div>
-              <div class="shop-item-stats">${plug.status === 'working' ? `Selling: ${drugName} (${plug.drugQty} left) | Earned: ${money(plug.earnings)}` : plug.status === 'idle' ? 'Waiting for product' : ''}</div>
+              <div class="shop-item-stats">${plug.status === 'working' ? `Selling: ${drugName} (${plug.drugQty} left) | Earned: ${money(plug.earnings)}` : plug.status === 'idle' ? 'Waiting for product' : fledInfo}</div>
             </div>
           </div>
           <div style="display:flex;gap:4px;">
             ${plug.status === 'idle' ? `<button class="btn btn-small btn-primary" data-assign-plug="${plug.id}">Assign</button>` : ''}
             ${plug.earnings > 0 ? `<button class="btn btn-small btn-success" data-collect-plug="${plug.id}">Collect ${money(plug.earnings)}</button>` : ''}
+            ${plug.status === 'fled' && plug.huntAvailable ? `<button class="btn btn-small btn-warning" data-hunt-plug="${plug.id}">Hunt Down</button>` : ''}
           </div>
         </div>`;
     }
@@ -654,6 +671,9 @@ export function renderPlugs(container, state, handlers) {
     const assignBtn = e.target.closest('[data-assign-plug]');
     if (assignBtn) return handlers.onAssignPlug(assignBtn.dataset.assignPlug);
 
+    const huntBtn = e.target.closest('[data-hunt-plug]');
+    if (huntBtn && handlers.onHuntPlug) return handlers.onHuntPlug(huntBtn.dataset.huntPlug);
+
     const autoBtn = e.target.closest('#btn-auto-assign');
     if (autoBtn && handlers.onAutoAssign) return handlers.onAutoAssign();
   }, { signal });
@@ -672,23 +692,28 @@ export function renderDealers(container, state, handlers) {
   } else {
     for (const dealer of localDealers) {
       const rel = state.dealers[dealer.id] || { status: 'neutral' };
-      const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)' };
+      const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)', defeated: 'var(--purple)' };
       const drug = DRUGS.find(d => d.id === dealer.specialDrug);
+      const isDefeated = rel.status === 'defeated';
+      const territoryInfo = state.territories?.[dealer.location];
+      const statusLabel = isDefeated ? 'TERRITORY YOURS' : rel.status;
+      const confrontLabel = rel.status === 'hostile' ? 'Attack' : 'Confront';
+      const showConfront = rel.status !== 'allied' && rel.status !== 'defeated';
       localHtml += `
         <div class="shop-item">
           <div class="shop-item-info">
             <span style="font-size:1.5rem;">${dealer.emoji}</span>
             <div>
-              <div class="shop-item-name">${dealer.name} <span style="color:${statusColors[rel.status]};font-size:0.8rem;">[${rel.status}]</span></div>
-              <div class="shop-item-desc">${dealer.personality}</div>
-              <div class="shop-item-stats">Specialty: ${drug?.emoji || ''} ${drug?.name || dealer.specialDrug} | Discount: ${Math.round((1 - dealer.bulkDiscount) * 100)}%</div>
+              <div class="shop-item-name">${dealer.name} <span style="color:${statusColors[rel.status]};font-size:0.8rem;">[${statusLabel}]</span></div>
+              <div class="shop-item-desc">${isDefeated ? (dealer.dialogues?.defeated || 'Their operation is finished.') : dealer.personality}</div>
+              <div class="shop-item-stats">Specialty: ${drug?.emoji || ''} ${drug?.name || dealer.specialDrug} | Discount: ${Math.round((1 - dealer.bulkDiscount) * 100)}%${territoryInfo ? ' | 🏴 10% territory discount on all buys' : ''}</div>
             </div>
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <button class="btn btn-small" data-dealer-approach="${dealer.id}">Talk</button>
             ${rel.status === 'neutral' ? `<button class="btn btn-small btn-primary" data-dealer-tribute="${dealer.id}" ${dealer.tributeCost > state.cash ? 'disabled' : ''}>Tribute ${money(dealer.tributeCost)}</button>` : ''}
             ${rel.status === 'allied' ? `<button class="btn btn-small btn-success" data-dealer-bulk="${dealer.id}">Bulk Deal</button>` : ''}
-            ${rel.status !== 'hostile' ? `<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">Confront</button>` : ''}
+            ${showConfront ? `<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">${confrontLabel}</button>` : ''}
           </div>
         </div>`;
     }
@@ -697,7 +722,7 @@ export function renderDealers(container, state, handlers) {
   let globalHtml = '';
   for (const dealer of otherDealers) {
     const rel = state.dealers[dealer.id] || { status: 'neutral' };
-    const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)' };
+    const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)', defeated: 'var(--purple)' };
     const loc = LOCATIONS.find(l => l.id === dealer.location);
     globalHtml += `
       <div class="shop-item" style="opacity:0.7;">
@@ -753,7 +778,7 @@ export function renderFinance(container, state, handlers) {
         <div class="finance-amount" style="color:var(--accent)">${money(state.bank)}</div>
         <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.75rem;">Cash on hand: ${money(state.cash)}${propIncome > 0 ? ` | Property income: ${money(propIncome)}/day` : ''}</p>
         <div class="finance-input-group">
-          <input type="number" class="finance-input" id="bank-amount" placeholder="Amount" min="1">
+          <input type="number" inputmode="numeric" class="finance-input" id="bank-amount" placeholder="Amount" min="1">
           <button class="btn btn-small btn-success" id="btn-deposit">Deposit</button>
           <button class="btn btn-small" id="btn-withdraw">Withdraw</button>
         </div>
@@ -769,7 +794,7 @@ export function renderFinance(container, state, handlers) {
         <p style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:0.75rem;">${state.debt > 20000 ? 'The loan shark is sending enforcers!' : state.debt > 10000 ? 'Getting impatient...' : state.debt > 0 ? 'Pay it off early.' : state.loansRepaid > 0 ? 'Need more cash? Borrow again — bigger stakes.' : 'You are free.'}</p>
         ${state.debt > 0 ? `
           <div class="finance-input-group">
-            <input type="number" class="finance-input" id="debt-amount" placeholder="Amount" min="1">
+            <input type="number" inputmode="numeric" class="finance-input" id="debt-amount" placeholder="Amount" min="1">
             <button class="btn btn-small btn-danger" id="btn-pay-debt">Pay</button>
           </div>
           <button class="btn btn-small btn-full btn-danger" id="btn-pay-all" style="margin-top:4px;">Pay Max</button>
@@ -866,7 +891,7 @@ export function renderAssignPlugOverlay(overlay, state, plugId, handlers) {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
-          <input type="number" class="qty-input" value="${qty}" min="1" max="${qty}" style="width:60px;" data-assign-qty="${drugId}" onclick="event.stopPropagation()">
+          <input type="number" inputmode="numeric" class="qty-input" value="${qty}" min="1" max="${qty}" style="width:60px;" data-assign-qty="${drugId}" onclick="event.stopPropagation()">
           <button class="btn btn-small btn-success" data-confirm-assign="${drugId}" data-plug="${plugId}">Give</button>
         </div>
       </div>`;
@@ -981,6 +1006,215 @@ export function renderHelp(container, handlers) {
   if (handlers?.onBack) {
     container.querySelector('#btn-back-help')?.addEventListener('click', handlers.onBack);
   }
+}
+
+// ---- Stats Tab ----
+export function renderStats(container, state) {
+  const stats = state.stats || {};
+  const netWorth = getNetWorth(state);
+  const profit = (stats.totalRevenue || 0) - (stats.totalSpent || 0);
+  const ownedProps = getOwnedProperties(state);
+  const alliedDealers = Object.values(state.dealers || {}).filter(d => d.status === 'allied').length;
+  const defeatedDealers = Object.values(state.dealers || {}).filter(d => d.status === 'defeated').length;
+
+  // Find most profitable drug (by volume sold — use eventsLog heuristic or totalSells)
+  let mostTraded = 'N/A';
+  const drugCounts = {};
+  for (const [drugId, qty] of Object.entries(state.inventory || {})) {
+    drugCounts[drugId] = (drugCounts[drugId] || 0) + qty;
+  }
+  if (Object.keys(drugCounts).length > 0) {
+    const top = Object.entries(drugCounts).sort((a, b) => b[1] - a[1])[0];
+    const drug = getDrugById(top[0]);
+    if (drug) mostTraded = `${drug.emoji} ${drug.name}`;
+  }
+
+  // Net worth chart data
+  const history = stats.netWorthHistory || [];
+  const hasChart = history.length >= 2;
+
+  container.innerHTML = `
+    <h2 style="margin-bottom:var(--space-md);">Empire Stats</h2>
+
+    <div class="stats-overview">
+      <div class="stats-card">
+        <div class="stats-card-label">Net Worth</div>
+        <div class="stats-card-value" style="color:var(--green)">${money(netWorth)}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Total Revenue</div>
+        <div class="stats-card-value">${money(stats.totalRevenue || 0)}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Total Spent</div>
+        <div class="stats-card-value">${money(stats.totalSpent || 0)}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Profit</div>
+        <div class="stats-card-value" style="color:${profit >= 0 ? 'var(--green)' : 'var(--red)'}">${profit >= 0 ? '+' : ''}${money(profit)}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Days Survived</div>
+        <div class="stats-card-value">${state.day}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Peak Cash</div>
+        <div class="stats-card-value">${money(state.highestCash)}</div>
+      </div>
+    </div>
+
+    ${hasChart ? `
+    <div class="stats-chart-container">
+      <h3 style="margin-bottom:var(--space-sm);font-size:1rem;">Net Worth Over Time</h3>
+      <canvas id="stats-chart" width="800" height="250"></canvas>
+    </div>` : ''}
+
+    <h3 style="margin:var(--space-lg) 0 var(--space-sm);font-size:1rem;">Trading Stats</h3>
+    <div class="stats-overview">
+      <div class="stats-card">
+        <div class="stats-card-label">Drugs Bought</div>
+        <div class="stats-card-value">${stats.drugsBought || 0}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Drugs Sold</div>
+        <div class="stats-card-value">${stats.drugsSold || 0}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Biggest Trade</div>
+        <div class="stats-card-value">${money(stats.biggestTrade || 0)}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Holding</div>
+        <div class="stats-card-value">${mostTraded}</div>
+      </div>
+    </div>
+
+    <h3 style="margin:var(--space-lg) 0 var(--space-sm);font-size:1rem;">Fun Stats</h3>
+    <div class="stats-overview">
+      <div class="stats-card">
+        <div class="stats-card-label">Cities Visited</div>
+        <div class="stats-card-value">${(stats.citiesVisited || []).length}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Dealers Allied</div>
+        <div class="stats-card-value">${alliedDealers}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Dealers Defeated</div>
+        <div class="stats-card-value">${defeatedDealers}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Combat W/L/F</div>
+        <div class="stats-card-value">${stats.combatsWon || 0}/${stats.combatsLost || 0}/${stats.combatsFled || 0}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Wealth Events</div>
+        <div class="stats-card-value">${stats.wealthEventsTriggered || 0}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Properties</div>
+        <div class="stats-card-value">${ownedProps.length}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Territories</div>
+        <div class="stats-card-value">${Object.keys(state.territories || {}).length}</div>
+      </div>
+      <div class="stats-card">
+        <div class="stats-card-label">Gov Strikes</div>
+        <div class="stats-card-value">${state.governmentStrikes || 0}</div>
+      </div>
+    </div>
+
+    <h3 style="margin:var(--space-lg) 0 var(--space-sm);font-size:1rem;">Message Log</h3>
+    <div class="stats-full-log">
+      ${(state.eventsLog || []).slice().reverse().map(e =>
+        `<div class="msg-log-item"><span class="msg-log-day">Day ${e.day}</span> ${e.event}${e.cashLost ? ` — lost $${e.cashLost.toLocaleString()}` : ''}${e.healthLost ? ` — ${e.healthLost} HP` : ''}</div>`
+      ).join('')}
+      ${(state.eventsLog || []).length === 0 ? '<div style="color:var(--text-muted);padding:1rem;text-align:center;">No events yet.</div>' : ''}
+    </div>
+  `;
+
+  // Draw net worth chart
+  if (hasChart) {
+    const canvas = container.querySelector('#stats-chart');
+    if (canvas) drawNetWorthChart(canvas, history);
+  }
+}
+
+function drawNetWorthChart(canvas, history) {
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = 250 * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = '250px';
+  ctx.scale(dpr, dpr);
+
+  const w = rect.width, h = 250;
+  const padding = { top: 20, right: 20, bottom: 30, left: 60 };
+  const chartW = w - padding.left - padding.right;
+  const chartH = h - padding.top - padding.bottom;
+
+  const values = history.map(h => h.value);
+  const maxVal = Math.max(...values, 1);
+  const minVal = Math.min(...values, 0);
+  const range = maxVal - minVal || 1;
+
+  // Background
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, w, h);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padding.top + (chartH / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(padding.left, y);
+    ctx.lineTo(w - padding.right, y);
+    ctx.stroke();
+
+    // Y labels
+    const val = maxVal - (range / 4) * i;
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('$' + Math.round(val).toLocaleString(), padding.left - 8, y + 4);
+  }
+
+  // Points
+  const points = values.map((v, i) => ({
+    x: padding.left + (i / (values.length - 1)) * chartW,
+    y: padding.top + chartH - ((v - minVal) / range) * chartH,
+  }));
+
+  // Area fill gradient
+  const grad = ctx.createLinearGradient(0, padding.top, 0, h - padding.bottom);
+  grad.addColorStop(0, 'rgba(74,158,255,0.3)');
+  grad.addColorStop(1, 'rgba(74,158,255,0.02)');
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, h - padding.bottom);
+  for (const p of points) ctx.lineTo(p.x, p.y);
+  ctx.lineTo(points[points.length - 1].x, h - padding.bottom);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+  ctx.strokeStyle = '#4a9eff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Current value dot
+  const last = points[points.length - 1];
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#4a9eff';
+  ctx.fill();
 }
 
 // ---- Tech Stack ----

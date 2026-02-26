@@ -245,6 +245,26 @@ body {
   background: rgba(74,158,255,0.05);
 }
 
+.nav-home-link {
+  font-size: 0.75rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  text-decoration: none;
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 0;
+  white-space: nowrap;
+}
+.nav-home-link:hover { color: var(--accent-hover); }
+
+.territory-badge {
+  color: var(--purple);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -791,6 +811,58 @@ body {
   border-bottom: 1px solid rgba(51,51,51,0.3);
 }
 .combat-log div:last-child { border-bottom: none; }
+
+/* ============================================
+   STATS TAB
+   ============================================ */
+.stats-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+.stats-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-md);
+  text-align: center;
+}
+.stats-card-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+.stats-card-value {
+  font-size: 1.1rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
+
+.stats-chart-container {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+.stats-chart-container canvas {
+  width: 100%;
+  border-radius: var(--radius);
+}
+
+.stats-full-log {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  max-height: 500px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
 
 /* ============================================
    RESPONSIVE

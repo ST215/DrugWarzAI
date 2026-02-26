@@ -271,6 +271,19 @@ export class ParticleBackground {
   }
 }
 
+// ---- Animated Counter ----
+export function animateCounter(element, fromVal, toVal, duration = 600) {
+  const obj = { val: fromVal };
+  animate(obj, {
+    val: toVal,
+    duration,
+    ease: 'outQuart',
+    onUpdate: () => {
+      element.textContent = '$' + Math.round(obj.val).toLocaleString();
+    },
+  });
+}
+
 // ---- Toast animation ----
 export function showToast(container, message, type = 'info', duration = 2500) {
   const toast = document.createElement('div');

@@ -642,6 +642,81 @@ export const RANDOM_EVENTS = [
     effect: 'price_multiply',
     multiplier: 0.3,
   },
+  {
+    id: 'snitch_alert',
+    type: 'heat',
+    probability: 0.06,
+    title: '🐀 SNITCH ALERT',
+    message: 'Word on the street: somebody snitched. Heat is rising.',
+    effect: 'heat_bump',
+    value: 15,
+  },
+  {
+    id: 'vip_client',
+    type: 'price',
+    probability: 0.05,
+    title: '🎩 VIP CLIENT',
+    getMessage: (drug) => `A celebrity client wants ${drug.name} and is paying triple! Exclusive deal!`,
+    effect: 'price_multiply',
+    multiplier: 3.0,
+    targetCategory: 'mid',
+  },
+  {
+    id: 'budget_cuts',
+    type: 'heat',
+    probability: 0.06,
+    title: '📉 BUDGET CUTS',
+    message: 'Police department budget cuts! Reduced patrols and investigations.',
+    effect: 'heat_reduce',
+    value: 15,
+  },
+  {
+    id: 'block_party',
+    type: 'price',
+    probability: 0.07,
+    title: '🎉 BLOCK PARTY',
+    getMessage: () => 'Massive block party in the neighborhood! Party drug demand through the roof!',
+    effect: 'price_multiply',
+    multiplier: 2.0,
+    targetDrugs: ['ecstasy', 'acid', 'ketamine', 'shrooms', 'weed'],
+  },
+  {
+    id: 'new_connect',
+    type: 'windfall',
+    probability: 0.04,
+    title: '🤝 NEW CONNECT',
+    getMessage: (drug) => `A new connect hooked you up with free ${drug.name}! No strings attached... probably.`,
+    effect: 'free_drugs',
+    amount: { min: 3, max: 10 },
+  },
+  {
+    id: 'gentrification',
+    type: 'price',
+    probability: 0.05,
+    title: '🏗️ GENTRIFICATION',
+    getMessage: () => 'Rich tech bros moving in! Psychedelic demand is sky-high!',
+    effect: 'price_multiply',
+    multiplier: 2.5,
+    targetDrugs: ['acid', 'shrooms', 'dmt', 'ketamine'],
+  },
+  {
+    id: 'wrong_number',
+    type: 'windfall',
+    probability: 0.04,
+    title: '📞 WRONG NUMBER',
+    message: 'Someone called your burner thinking you were their plug. Accidentally Venmo\'d you!',
+    effect: 'free_cash',
+    amount: { min: 500, max: 5000 },
+  },
+  {
+    id: 'cook_explosion',
+    type: 'loss',
+    probability: 0.03,
+    title: '💥 COOK EXPLOSION',
+    message: 'A cook lab exploded! Your meth stash went up in smoke.',
+    effect: 'lose_specific_drug',
+    targetDrug: 'meth',
+  },
 ];
 
 export const GOVERNMENT_STRIKE_EVENTS = [
@@ -694,6 +769,7 @@ export const NPC_DEALERS = [
       neutral: '"You want to do business in my city? Show respect first."',
       allied: '"Mi amigo! The best product, the best prices. For you."',
       hostile: '"You dare show your face here? My men are watching."',
+      defeated: '"You... you took everything. Medellín is yours now."',
     },
   },
   {
@@ -709,6 +785,7 @@ export const NPC_DEALERS = [
       neutral: '"I don\'t know you. That can change — for a price."',
       allied: '"You\'re connected now. I got weight whenever you need it."',
       hostile: '"You\'re a ghost to me now. And ghosts don\'t last long."',
+      defeated: '"The Ghost... has been erased. The streets belong to you."',
     },
   },
   {
@@ -724,6 +801,7 @@ export const NPC_DEALERS = [
       neutral: '"Southeast Asia runs through me. Remember that."',
       allied: '"Our arrangement benefits us both. I have a shipment."',
       hostile: '"You have made a powerful enemy. Leave my territory."',
+      defeated: '"The Dragon... falls. Bangkok is your kingdom now."',
     },
   },
   {
@@ -739,6 +817,7 @@ export const NPC_DEALERS = [
       neutral: '"Darling, everyone needs a friend in Amsterdam."',
       allied: '"I\'ve got a special batch for you. Pure, uncut, divine."',
       hostile: '"You\'re not welcome in my clubs anymore, sweetheart."',
+      defeated: '"My clubs... my empire... all gone. You win, darling."',
     },
   },
   {
@@ -754,6 +833,7 @@ export const NPC_DEALERS = [
       neutral: '"You want opium? Everyone wants opium. What makes you special?"',
       allied: '"You have proven yourself. The fields are open to you."',
       hostile: '"My fighters will find you. There is nowhere to hide."',
+      defeated: '"The Commander... kneels. The poppy fields are yours."',
     },
   },
   {
@@ -769,6 +849,7 @@ export const NPC_DEALERS = [
       neutral: '"Sinaloa doesn\'t negotiate. You pay, or you pay differently."',
       allied: '"Hermano. I can get you anything. Anything."',
       hostile: '"You know what we do to traitors in Sinaloa?"',
+      defeated: '"El Diablo... has been sent to hell. Sinaloa bows to you."',
     },
   },
   {
@@ -784,6 +865,7 @@ export const NPC_DEALERS = [
       neutral: '"I prefer to keep things... academic. What do you need?"',
       allied: '"I\'ve synthesized a new batch. Extraordinary purity."',
       hostile: '"I\'ve already erased our connection. You don\'t exist to me."',
+      defeated: '"My lab... my research... all seized. Portland is yours."',
     },
   },
   {
@@ -799,6 +881,7 @@ export const NPC_DEALERS = [
       neutral: '"Marseille has a long history. I am part of that history."',
       allied: '"Mon ami, I have a shipment coming through the port."',
       hostile: '"The Mediterranean is vast. People disappear."',
+      defeated: '"Le Patron... dethroned. Marseille answers to you now."',
     },
   },
 ];
@@ -919,6 +1002,61 @@ export const FLAVOR_MESSAGES = {
       () => `Welcome to Naija. Organized chaos and organized crime, side by side.`,
       () => `Lagos — 20 million people, and half of them are on the hustle. You'll fit right in.`,
     ],
+    chicago: [
+      () => `Chiraq. Drill music bumping from every block. The ops are everywhere.`,
+      () => `Welcome to the Chi. The O-Block of opportunity. Stay dangerous.`,
+      () => `Windy City. The wind carries the smell of gunpowder and opportunity.`,
+    ],
+    detroit: [
+      () => `Detroit. Motor City been running on a different kind of fuel lately.`,
+      () => `The D. Abandoned factories make perfect cook labs. Hustle or die.`,
+      () => `Welcome to Detroit. The come-up starts here or it don't start at all.`,
+    ],
+    atlanta: [
+      () => `ATL. Zone 6 energy. The trap house is the boardroom down here.`,
+      () => `Welcome to the A. Where the trap was born and legends are made.`,
+      () => `Atlanta. Peachtree Street to the Bluff — the whole city is the plug.`,
+    ],
+    houston: [
+      () => `H-Town. Screwston. Syrup capital of the world, pour up.`,
+      () => `Welcome to Houston. Trae tha Truth wasn't lying — the city on lock.`,
+      () => `Third Coast. Chopped and screwed just like the deals down here.`,
+    ],
+    portland: [
+      () => `Portland. Keep it weird, keep it psychedelic. The micro-dose capital.`,
+      () => `Welcome to PDX. Trust fund hippies pay premium for artisanal product.`,
+      () => `Portland. Craft beer, craft drugs. Everything's organic here.`,
+    ],
+    tijuana: [
+      () => `Tijuana. The border is right there. Product flows north, money flows south.`,
+      () => `Welcome to TJ. Cartel checkpoints on every corner. Stay sharp.`,
+      () => `Tijuana. The gateway. Every kilo that crosses here is worth ten on the other side.`,
+    ],
+    sinaloa: [
+      () => `Sinaloa. You're in federation territory now. Respect or death.`,
+      () => `Welcome to the birthplace of the cartel. These mountains hide everything.`,
+      () => `Sinaloa. The narco corridos play loud here. This is where empires begin.`,
+    ],
+    bogota: [
+      () => `Bogotá. The capital. Every cartel has a man here in the government.`,
+      () => `Welcome to Bogotá. The emerald city — but the real gems are white.`,
+      () => `Bogotá. High altitude, higher stakes. Colombian connections are priceless.`,
+    ],
+    caracas: [
+      () => `Caracas. Lawless streets. The Bolivarian revolution runs on cocaine money.`,
+      () => `Welcome to Caracas. Cheap product, but you might not leave alive.`,
+      () => `Caracas. Failed state, flourishing drug trade. The economy runs different here.`,
+    ],
+    marseille: [
+      () => `Marseille. The French Connection lives. Heroin still flows through this port.`,
+      () => `Welcome to Marseille. The old-school mobsters run a tight operation here.`,
+      () => `Marseille. Bouillabaisse and bricks of product. The Mediterranean way.`,
+    ],
+    kandahar: [
+      () => `Kandahar. Taliban territory. The opium here is worth more than gold.`,
+      () => `Welcome to Kandahar. The poppy fields stretch to infinity. Watch for IEDs.`,
+      () => `Kandahar. The heart of the opium trade. Product is cheap, survival is expensive.`,
+    ],
     _default: [
       (city) => `Arrived in ${city}. New city, new prices, new opportunities.`,
       (city) => `Touched down in ${city}. Time to check the market.`,
@@ -961,6 +1099,103 @@ export const LOCATION_COORDS = {
   lagos:    { x: 47, y: 58 },
 };
 
+// ---- WEALTH-SCALING EVENTS ("Mo Money Mo Problems") ----
+export const WEALTH_EVENTS = [
+  // $50K+ tier
+  {
+    id: 'lawyer_fees',
+    title: '⚖️ LAWYER FEES',
+    message: 'Your criminal defense attorney sends a hefty invoice. "Retainer renewal," he says.',
+    minNetWorth: 50000,
+    effect: 'cash_drain',
+    drainPct: 0.03,
+  },
+  {
+    id: 'rival_hit',
+    title: '🔫 RIVAL GANG HIT',
+    message: 'A rival gang raided one of your stash spots! Some inventory was lost.',
+    minNetWorth: 50000,
+    effect: 'inventory_loss',
+    lossPct: 0.15,
+  },
+  // $200K+ tier
+  {
+    id: 'irs_investigation',
+    title: '🏛️ IRS INVESTIGATION',
+    message: 'The IRS flagged suspicious activity. Your accountant says to pay up or face an audit.',
+    minNetWorth: 200000,
+    effect: 'cash_drain',
+    drainPct: 0.08,
+  },
+  {
+    id: 'informant_rat',
+    title: '🐀 INFORMANT',
+    message: 'Someone in your circle is talking to the feds. Heat is rising fast.',
+    minNetWorth: 200000,
+    effect: 'heat_spike',
+    heatAmount: 25,
+  },
+  {
+    id: 'protection_money',
+    title: '💸 PROTECTION MONEY',
+    message: 'Local power brokers demand their cut. "Cost of doing business," they say.',
+    minNetWorth: 200000,
+    effect: 'cash_drain',
+    drainPct: 0.04,
+  },
+  // $500K+ tier
+  {
+    id: 'property_raid',
+    title: '🏚️ PROPERTY RAID',
+    message: 'Police raided one of your properties! Storage space reduced.',
+    minNetWorth: 500000,
+    effect: 'lose_property',
+  },
+  {
+    id: 'kidnapping',
+    title: '🎭 KIDNAPPING RANSOM',
+    message: 'Someone close to you was kidnapped. The ransom demand is steep.',
+    minNetWorth: 500000,
+    effect: 'cash_drain',
+    drainPct: 0.12,
+  },
+  {
+    id: 'cartel_tax',
+    title: '💀 CARTEL TAX',
+    message: 'The cartel noticed your growing empire. They want their tribute.',
+    minNetWorth: 500000,
+    effect: 'cash_drain',
+    drainPct: 0.10,
+  },
+  // $1M+ tier
+  {
+    id: 'rico_case',
+    title: '🏛️ RICO CASE',
+    message: 'Federal prosecutors filed a RICO case against your organization. Legal costs are devastating.',
+    minNetWorth: 1000000,
+    effect: 'cash_drain',
+    drainPct: 0.15,
+    minDrain: 100000,
+  },
+  {
+    id: 'asset_freeze',
+    title: '🏦 ASSET FREEZE',
+    message: 'The government froze a chunk of your bank account pending investigation.',
+    minNetWorth: 1000000,
+    effect: 'bank_drain',
+    drainPct: 0.20,
+  },
+  {
+    id: 'snitch_testimony',
+    title: '🗣️ SNITCH TESTIMONY',
+    message: 'A former associate testified against you. The feds are closing in.',
+    minNetWorth: 1000000,
+    effect: 'heat_spike_damage',
+    heatAmount: 40,
+    healthLoss: 15,
+  },
+];
+
 export const GAME_CONFIG = {
   classic: {
     maxDays: 30,
@@ -994,8 +1229,20 @@ export const HELP_SECTIONS = [
     content: `You're a drug dealer trying to make as much money as possible. Buy drugs cheap in one city, travel to another, and sell them for a profit. Pay off your debt, avoid the law, and build your empire.`,
   },
   {
-    title: 'The Market',
-    content: `Each city has different prices for each drug. Prices change every time you travel. Watch the trend arrows and sparkline charts to spot deals. Green arrows mean prices went up, red means they dropped. Use "Max" to buy as many as you can afford and carry.`,
+    title: 'Bloomberg Market Terminal',
+    content: `The market tab shows a Bloomberg-style terminal with real-time price data. Each drug shows its current price, price change (green ▲ up, red ▼ down), session high/low range, sparkline charts, and your current position with P&L (profit/loss). Use the +/- buttons or type a quantity, then Buy or Sell. The MAX button sets quantity to max affordable (buying) or max owned (selling).`,
+  },
+  {
+    title: 'Purity System',
+    content: `Each drug has a purity percentage that varies by city. Source locations (like Medellín for cocaine) have high purity (70-100%). Consumer markets have lower purity (40-70%). Purity directly affects your sell price: high purity (green, 70%+) gives up to 1.3x price, low purity (red, below 50%) reduces price to 0.7x. Buy pure at the source, sell in consumer cities for maximum profit.`,
+  },
+  {
+    title: 'NPC Dealers & Territory',
+    content: `Major NPC dealers operate in specific cities. You can: Talk to learn their status, pay Tribute to become allied (unlocks bulk deals at discounted prices), or Confront them to start a fight. If you defeat a dealer in combat, you claim their territory — giving you a permanent 10% discount on all purchases in that city. Defeated dealers show a purple [TERRITORY YOURS] badge. Hostile dealers can be attacked again.`,
+  },
+  {
+    title: 'Crew Management',
+    content: `Hire underlings (Street Runners, Corner Dealers, Lieutenants) to sell drugs for you. Assign them product and they sell it over time, returning cash minus their skim. Watch loyalty — overworked crew may flee with your earnings! If a plug flees, you can Hunt them Down for a chance to recover stolen cash (55% success, costs $2-5K, adds +5 heat). Failed hunts lose the money and the trail.`,
   },
   {
     title: 'Traveling',
@@ -1011,23 +1258,31 @@ export const HELP_SECTIONS = [
   },
   {
     title: 'Properties & Stash Houses',
-    content: `Buy properties in the Shop tab to expand your inventory and earn passive income. Storage Lockers are cheap, Trap Houses earn daily income, Warehouses store massive amounts, and Mansions are for kingpins. Properties are permanent once purchased.`,
+    content: `Buy properties in the Shop tab to expand your inventory and earn passive income. Storage Lockers are cheap, Trap Houses earn daily income, Warehouses store massive amounts, and Mansions are for kingpins. Warning: Wealth events can cause property raids that reduce your storage space.`,
   },
   {
-    title: 'Plugs (Underlings)',
-    content: `Hire underlings to sell drugs for you. Give them product and they'll sell it over time, returning cash. Each plug type has different sell speed, loyalty, bust chance, and skim rate. Lieutenants are expensive but reliable. Street Runners are cheap but risky.`,
+    title: 'Mo Money Mo Problems',
+    content: `As your net worth grows, you attract unwanted attention. At $50K+ you face lawyer fees and rival gang hits. At $200K+ the IRS investigates, informants appear, and power brokers demand protection money. At $500K+ properties get raided, kidnapping ransoms demanded, and cartels want their tax. At $1M+ you face RICO cases, asset freezes, and snitch testimony. More money, more problems. Keep cash in the bank and stay ready.`,
+  },
+  {
+    title: 'Heat Reduction',
+    content: `Burner Phones and Fake IDs reduce Federal Heat, but they have a 3-day cooldown per item and suffer diminishing returns. Each use becomes 15% less effective (minimum 30% effectiveness). Don't rely on spamming cheap items — manage heat strategically by avoiding fentanyl or laying low.`,
   },
   {
     title: 'Federal Heat & Government Strikes',
     content: `Moving fentanyl builds Federal Heat. When heat is high (70%+), you risk a Government Strike — military raids that seize all your fentanyl, take your cash, and hurt your health. Heat decays slowly over time. Government strikes only happen outside the US.`,
   },
   {
+    title: 'Stats & Analytics',
+    content: `The Stats tab shows your empire overview: net worth, total revenue, profit, and days survived. It includes a net worth chart over time, trading stats (drugs bought/sold, biggest trade), fun stats (cities visited, combat record, territories claimed), and a full message log of all events.`,
+  },
+  {
     title: 'Loan Shark',
-    content: `You start $5,500 in debt with 10% daily interest. If your debt climbs above $10,000, the shark sends warnings. Above $20,000, enforcers beat you and deal damage. Pay it off early or it will consume you.`,
+    content: `You start $5,500 in debt with 10% daily interest. If your debt climbs above $10,000, the shark sends warnings. Above $20,000, enforcers beat you and deal damage. Pay it off early or it will consume you. After repaying, unlock larger loans at higher interest rates.`,
   },
   {
     title: 'Bank',
-    content: `Deposit cash in the bank to keep it safe. Cash on hand can be lost to muggings, police, and other events. The bank is secure. Withdraw when you need it.`,
+    content: `Deposit cash in the bank to keep it safe. Cash on hand can be lost to muggings, police, wealth events, and other dangers. The bank is mostly secure (though asset freezes can hit at $1M+). Withdraw when you need it.`,
   },
   {
     title: 'Scoring',

@@ -6,7 +6,7 @@ import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
   buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
-  interactDealer, payTribute, bulkDeal, borrowLoan,
+  interactDealer, payTribute, bulkDeal, borrowLoan, huntPlug,
 } from './game.js';
 
 import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.js';
@@ -15,13 +15,13 @@ import {
   renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
   renderInventory, renderTravel, renderShop, renderPlugs, renderDealers, renderFinance,
   renderCombat, renderAssignPlugOverlay, renderEvent, renderGameOver,
-  renderHighScores, renderHighScoresInline, renderHelp, renderTechStack,
+  renderHighScores, renderHighScoresInline, renderHelp, renderTechStack, renderStats,
 } from './ui.js';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
   animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert,
-  ParticleBackground, tickerFlash, animateTravelModal,
+  ParticleBackground, tickerFlash, animateTravelModal, animateCounter,
 } from './animations.js';
 
 // ---- DOM ----
@@ -45,6 +45,7 @@ const techContainer = $('#tech-container');
 // ---- State ----
 let state = null;
 let activeTab = 'market';
+let previousCash = 0;
 let eventQueue = [];
 let processingEvent = false;
 let currentScreen = null;
@@ -74,7 +75,7 @@ function goToTitle() {
     onNewGame: goToModeSelect,
     onContinue: () => {
       state = loadGame();
-      if (state) { activeTab = 'market'; showScreen('game'); renderGame(); }
+      if (state) { previousCash = state.cash; activeTab = 'market'; showScreen('game'); renderGame(); }
     },
     onHighScores: goToHighScores,
     onHelp: () => {
@@ -89,6 +90,7 @@ function goToModeSelect() {
   renderModeScreen(screens.mode, {
     onSelectMode: (mode) => {
       state = createGameState(mode);
+      previousCash = state.cash;
       activeTab = 'market';
       showScreen('game');
       renderGame();
@@ -124,6 +126,12 @@ function goToGameOver() {
 function renderGame() {
   if (!state) return;
   renderHUD(hud, state);
+  // Animate cash counter if changed
+  if (state.cash !== previousCash) {
+    const cashEl = document.getElementById('hud-cash');
+    if (cashEl) animateCounter(cashEl, previousCash, state.cash);
+    previousCash = state.cash;
+  }
   renderGameNav(gameNav, activeTab, {
     onTabChange: (tab) => { activeTab = tab; renderTab(); },
   });
@@ -139,7 +147,7 @@ function renderTab() {
     onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
     onAutoAssign: handleAutoAssign,
     onDealerInteract: handleDealerInteract, onPayTribute: handlePayTribute, onBulkDeal: handleBulkDeal,
-    onBorrowLoan: handleBorrowLoan,
+    onBorrowLoan: handleBorrowLoan, onHuntPlug: handleHuntPlug,
   };
 
   switch (activeTab) {
@@ -167,6 +175,9 @@ function renderTab() {
       break;
     case 'finance':
       renderFinance(gameContent, state, handlers);
+      break;
+    case 'stats':
+      renderStats(gameContent, state);
       break;
     case 'help':
       renderHelp(gameContent);
@@ -336,6 +347,11 @@ function handleCollectPlug(plugId) {
   if (r.success) playSell();
   renderGame();
 }
+function handleHuntPlug(plugId) {
+  const r = huntPlug(state, plugId);
+  showToast(toastContainer, r.message, r.success ? 'warning' : 'error');
+  renderGame();
+}
 function handleAssignPlug(plugId) {
   renderAssignPlugOverlay(eventOverlay, state, plugId, {
     onConfirmAssign: (pid, drugId, qty) => {
@@ -405,7 +421,7 @@ function handleBulkDeal(dealerId) {
       <br>You own: ${owned} | Can buy: ${maxBuy}
     </div>
     <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:1rem;">
-      <input type="number" class="finance-input" id="bulk-qty" placeholder="Qty" min="1" value="1" style="max-width:100px;">
+      <input type="number" inputmode="numeric" class="finance-input" id="bulk-qty" placeholder="Qty" min="1" value="1" style="max-width:100px;">
     </div>
     <div style="display:flex;gap:8px;justify-content:center;">
       <button class="btn btn-success" id="bulk-buy" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
@@ -464,6 +480,22 @@ function bindCombatButtons() {
     if (!result) return;
 
     if (result.result === 'win' || result.result === 'fled' || result.result === 'bribed') {
+      // Territory takeover on dealer combat win
+      if (result.result === 'win' && result.encounter?.id?.startsWith('dealer_')) {
+        const dealerId = result.encounter.id.replace('dealer_', '');
+        const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+        if (dealerData && state.dealers[dealerId]) {
+          state.dealers[dealerId].status = 'defeated';
+          state.territories[dealerData.location] = { dealerId, discount: 0.9 };
+          state.dealersKilled = (state.dealersKilled || 0) + 1;
+          showToast(toastContainer, `Territory claimed! 10% discount on all buys in ${LOCATIONS.find(l => l.id === dealerData.location)?.name || dealerData.location}.`, 'success');
+        }
+      }
+      // Combat stats tracking
+      if (state.stats) {
+        if (result.result === 'win') state.stats.combatsWon = (state.stats.combatsWon || 0) + 1;
+        else if (result.result === 'fled') state.stats.combatsFled = (state.stats.combatsFled || 0) + 1;
+      }
       // Combat over - show result briefly then close
       renderCombat(eventOverlay, state); // won't render since combat is null
       const modal = eventModal;
