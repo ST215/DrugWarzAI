@@ -11,6 +11,9 @@ import {
   getDrugById,
   getOwnedProperties,
   getDailyPropertyIncome,
+  getAvgCost,
+  getPriceChange,
+  getSessionHighLow,
 } from './game.js';
 
 // ---- Helpers ----
@@ -155,7 +158,7 @@ export function renderGameNav(navEl, activeTab, handlers) {
   }
 }
 
-// ---- Market Tab ----
+// ---- Market Tab (Bloomberg Terminal Style) ----
 export function renderMarket(container, state, handlers) {
   const signal = freshSignal();
   // Build message log from eventsLog (most recent first, last 8)
@@ -171,15 +174,47 @@ export function renderMarket(container, state, handlers) {
     const price = state.prices[drug.id];
     const owned = state.inventory[drug.id] || 0;
     const history = state.priceHistory[drug.id] || [];
+    const { change, pct } = getPriceChange(state, drug.id);
+    const { high, low } = getSessionHighLow(state, drug.id);
+    const purity = state.purity?.[drug.id];
+
     let priceClass = 'price-stable', arrow = '';
     if (history.length > 0) {
-      const prev = history[history.length - 1];
-      if (price > prev * 1.05) { priceClass = 'price-up'; arrow = ' ▲'; }
-      else if (price < prev * 0.95) { priceClass = 'price-down'; arrow = ' ▼'; }
+      if (change > 0) { priceClass = 'price-up'; arrow = ' ▲'; }
+      else if (change < 0) { priceClass = 'price-down'; arrow = ' ▼'; }
     }
     const isExtreme = drug.category === 'extreme' ? 'drug-extreme' : '';
     const spark = sparklineSVG([...history, price]);
     const maxBuy = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
+
+    // Price change display
+    const changeSign = change >= 0 ? '+' : '';
+    const changeHtml = history.length > 0
+      ? `<div class="bloomberg-change ${change >= 0 ? 'change-up' : 'change-down'}">${changeSign}${money(change)} (${changeSign}${pct.toFixed(1)}%)</div>`
+      : '';
+
+    // Session range
+    const rangeHtml = `<div class="bloomberg-range"><span class="range-label">H:</span>${money(high)} <span class="range-label">L:</span>${money(low)}</div>`;
+
+    // Purity display
+    const purityHtml = purity ? `<span class="drug-purity">${purity}% pure</span>` : '';
+
+    // Position info (if owned)
+    let positionHtml = '';
+    if (owned > 0) {
+      const avgCost = getAvgCost(state, drug.id);
+      const marketVal = owned * price;
+      const costVal = avgCost * owned;
+      const pnl = marketVal - costVal;
+      const pnlPct = costVal > 0 ? (pnl / costVal) * 100 : 0;
+      const pnlClass = pnl >= 0 ? 'pnl-profit' : 'pnl-loss';
+      positionHtml = `
+        <div class="bloomberg-position">
+          <span class="pos-qty">${owned}</span>
+          <span class="pos-avg">Avg: ${money(Math.round(avgCost))}</span>
+          <span class="pos-pnl ${pnlClass}">${pnl >= 0 ? '+' : ''}${money(Math.round(pnl))} (${pnl >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)</span>
+        </div>`;
+    }
 
     rows += `
       <tr class="${isExtreme}" data-drug="${drug.id}">
@@ -188,22 +223,33 @@ export function renderMarket(container, state, handlers) {
             <span class="drug-emoji">${drug.emoji}</span>
             <div class="drug-label">
               ${drug.name}
-              <span class="drug-category">${drug.category}</span>
+              <span class="drug-category">${drug.category} ${purityHtml}</span>
             </div>
           </div>
         </td>
-        <td><span class="price ${priceClass}">${money(price)}${arrow}</span></td>
-        <td>${spark}</td>
-        <td>${owned > 0 ? owned : '-'}</td>
+        <td>
+          <div class="bloomberg-price-cell">
+            <span class="price ${priceClass}">${money(price)}${arrow}</span>
+            ${changeHtml}
+          </div>
+        </td>
+        <td>
+          <div class="bloomberg-trend">
+            ${rangeHtml}
+            ${spark}
+          </div>
+        </td>
+        <td>${positionHtml || '<span class="pos-empty">-</span>'}</td>
         <td>
           <div class="drug-actions">
             <button class="btn btn-small qty-btn" data-action="dec" data-drug="${drug.id}">−</button>
-            <input type="number" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}">
+            <input type="number" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}">
             <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
             <button class="btn btn-small btn-danger" data-action="sell" data-drug="${drug.id}" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
             <button class="btn btn-small btn-max" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''} title="Sets quantity to max buy or max sell">MAX</button>
           </div>
+          <div class="trade-preview" id="preview-${drug.id}"></div>
         </td>
       </tr>`;
   }
@@ -216,8 +262,8 @@ export function renderMarket(container, state, handlers) {
       </div>
       <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay the Night</button>
     </div>
-    <table class="market-table">
-      <thead><tr><th>Drug</th><th>Price</th><th>Trend</th><th>Owned</th><th>Trade</th></tr></thead>
+    <table class="market-table bloomberg">
+      <thead><tr><th>Drug</th><th>Price</th><th>Range</th><th>Position</th><th>Trade</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
   `;
@@ -226,6 +272,22 @@ export function renderMarket(container, state, handlers) {
   container.querySelector('#btn-stay-night').addEventListener('click', () => {
     if (handlers.onStayNight) handlers.onStayNight();
   }, { signal });
+
+  // Live trade preview on qty input changes
+  container.querySelectorAll('.qty-input').forEach(input => {
+    input.addEventListener('input', () => {
+      const drugId = input.id.replace('qty-', '');
+      const qty = parseInt(input.value) || 0;
+      const price = parseInt(input.dataset.price) || 0;
+      const preview = container.querySelector(`#preview-${drugId}`);
+      if (preview && qty > 0) {
+        const total = qty * price;
+        preview.textContent = `${qty} × ${money(price)} = ${money(total)}`;
+      } else if (preview) {
+        preview.textContent = '';
+      }
+    }, { signal });
+  });
 
   // Event delegation for market table
   container.querySelector('.market-table').addEventListener('click', (e) => {
@@ -237,14 +299,15 @@ export function renderMarket(container, state, handlers) {
 
     if (action === 'inc') {
       qtyInput.value = Math.min(parseInt(qtyInput.value || 0) + 1, parseInt(qtyInput.max) || 9999);
+      qtyInput.dispatchEvent(new Event('input'));
       return;
     }
     if (action === 'dec') {
       qtyInput.value = Math.max(parseInt(qtyInput.value || 2) - 1, 1);
+      qtyInput.dispatchEvent(new Event('input'));
       return;
     }
     if (action === 'setmax') {
-      // Context-aware: if player owns the drug, fill with owned qty (sell max); otherwise fill with max buyable
       const owned = state.inventory[drugId] || 0;
       if (owned > 0) {
         qtyInput.value = owned;
@@ -253,6 +316,7 @@ export function renderMarket(container, state, handlers) {
         const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
         qtyInput.value = Math.max(maxQty, 1);
       }
+      qtyInput.dispatchEvent(new Event('input'));
       return;
     }
 
@@ -262,46 +326,120 @@ export function renderMarket(container, state, handlers) {
     } else if (action === 'sell') {
       handlers.onSell(drugId, qty);
     }
-  });
+  }, { signal });
 }
 
-// ---- Inventory Tab ----
+// ---- Inventory Tab (Portfolio Analytics) ----
 export function renderInventory(container, state, handlers) {
   const signal = freshSignal();
   const count = getInventoryCount(state);
   const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
+  const totalValue = getInventoryValue(state);
 
-  let listHtml = '';
+  // Calculate total cost basis and P&L
+  let totalCostBasis = 0;
+  for (const drugId of drugIds) {
+    const avgCost = getAvgCost(state, drugId);
+    totalCostBasis += avgCost * state.inventory[drugId];
+  }
+  const totalPnl = totalValue - totalCostBasis;
+  const totalPnlPct = totalCostBasis > 0 ? (totalPnl / totalCostBasis) * 100 : 0;
+
+  // Category breakdown
+  const categories = { low: 0, mid: 0, high: 0, extreme: 0 };
+  const categoryColors = { low: 'var(--green)', mid: 'var(--yellow)', high: 'var(--orange)', extreme: 'var(--red)' };
+  for (const drugId of drugIds) {
+    const drug = getDrugById(drugId);
+    const val = state.inventory[drugId] * (state.prices[drugId] || 0);
+    categories[drug.category] = (categories[drug.category] || 0) + val;
+  }
+  const catTotal = Object.values(categories).reduce((s, v) => s + v, 0) || 1;
+
+  // Category breakdown bar
+  let breakdownBar = '';
+  let breakdownLegend = '';
+  for (const [cat, val] of Object.entries(categories)) {
+    if (val <= 0) continue;
+    const pct = (val / catTotal) * 100;
+    breakdownBar += `<div class="breakdown-segment" style="width:${pct}%;background:${categoryColors[cat]};"></div>`;
+    breakdownLegend += `<span class="breakdown-legend-item"><span class="legend-dot" style="background:${categoryColors[cat]}"></span>${cat}: ${money(val)}</span>`;
+  }
+
+  // Capacity bar
+  const capacityPct = (count / state.inventorySize) * 100;
+  const capacityClass = capacityPct > 90 ? 'cap-full' : capacityPct > 70 ? 'cap-high' : '';
+
+  // Weapon/Armor bar
+  const armorHtml = state.armor > 0 ? `🦺 Armor: ${state.armor}` : '🦺 No Armor';
+
+  // Inventory cards
+  let cardsHtml = '';
   if (drugIds.length === 0) {
-    listHtml = '<div class="inventory-empty">Your pockets are empty. Hit the market.</div>';
+    cardsHtml = '<div class="inventory-empty">Your pockets are empty. Hit the market.</div>';
   } else {
-    listHtml = '<div class="inventory-list">';
+    cardsHtml = '<div class="inv-card-grid">';
     for (const drugId of drugIds) {
       const drug = getDrugById(drugId);
       const qty = state.inventory[drugId];
-      const value = qty * (state.prices[drugId] || 0);
-      listHtml += `
-        <div class="inventory-item">
-          <div class="inventory-item-info">
-            <span>${drug.emoji}</span>
-            <span>${drug.name}</span>
-            <span class="inventory-item-qty">x${qty}</span>
+      const currentPrice = state.prices[drugId] || 0;
+      const avgCost = getAvgCost(state, drugId);
+      const marketVal = qty * currentPrice;
+      const costVal = avgCost * qty;
+      const pnl = marketVal - costVal;
+      const pnlPct = costVal > 0 ? (pnl / costVal) * 100 : 0;
+      const portfolioPct = totalValue > 0 ? (marketVal / totalValue) * 100 : 0;
+
+      cardsHtml += `
+        <div class="inventory-card" style="--card-color:${categoryColors[drug.category]}">
+          <div class="inv-card-header">
+            <span>${drug.emoji} ${drug.name}</span>
+            <span class="drug-category">${drug.category}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span class="inventory-item-value">${money(value)}</span>
-            <button class="btn btn-small btn-danger" data-sellall="${drugId}">Sell All</button>
+          <div class="inv-card-data">
+            <div class="inv-stat"><span class="inv-stat-label">Qty</span><span class="inv-stat-value">${qty}</span></div>
+            <div class="inv-stat"><span class="inv-stat-label">Avg Cost</span><span class="inv-stat-value">${money(Math.round(avgCost))}</span></div>
+            <div class="inv-stat"><span class="inv-stat-label">Price</span><span class="inv-stat-value">${money(currentPrice)}</span></div>
+            <div class="inv-stat"><span class="inv-stat-label">Mkt Value</span><span class="inv-stat-value">${money(marketVal)}</span></div>
+            <div class="inv-stat"><span class="inv-stat-label">P&L</span><span class="inv-stat-value ${pnl >= 0 ? 'pnl-profit' : 'pnl-loss'}">${pnl >= 0 ? '+' : ''}${money(Math.round(pnl))} (${pnl >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)</span></div>
+            <div class="inv-stat"><span class="inv-stat-label">Portfolio</span><span class="inv-stat-value">${portfolioPct.toFixed(1)}%</span></div>
           </div>
+          <button class="btn btn-small btn-danger btn-full" data-sellall="${drugId}" style="margin-top:8px;">Sell All (${money(marketVal)})</button>
         </div>`;
     }
-    listHtml += '</div>';
+    cardsHtml += '</div>';
   }
 
   container.innerHTML = `
-    <div class="inventory-header">
-      <div><strong>Inventory</strong> <span class="inventory-stats">${count}/${state.inventorySize} slots</span></div>
-      <div class="inventory-stats">Value: ${money(getInventoryValue(state))} &nbsp;|&nbsp; Weapon: ${state.weapon.emoji} ${state.weapon.name}</div>
+    <div class="portfolio-header">
+      <div class="portfolio-summary">
+        <div class="portfolio-stat">
+          <span class="portfolio-label">Portfolio Value</span>
+          <span class="portfolio-value">${money(totalValue)}</span>
+        </div>
+        <div class="portfolio-stat">
+          <span class="portfolio-label">Cost Basis</span>
+          <span class="portfolio-value">${money(Math.round(totalCostBasis))}</span>
+        </div>
+        <div class="portfolio-stat">
+          <span class="portfolio-label">Total P&L</span>
+          <span class="portfolio-value ${totalPnl >= 0 ? 'pnl-profit' : 'pnl-loss'}">${totalPnl >= 0 ? '+' : ''}${money(Math.round(totalPnl))} (${totalPnl >= 0 ? '+' : ''}${totalPnlPct.toFixed(1)}%)</span>
+        </div>
+      </div>
+      <div class="portfolio-capacity">
+        <div class="cap-label">Capacity: ${count}/${state.inventorySize}</div>
+        <div class="cap-bar-container"><div class="cap-bar ${capacityClass}" style="width:${capacityPct}%"></div></div>
+      </div>
+      ${drugIds.length > 0 ? `
+        <div class="portfolio-breakdown">
+          <div class="breakdown-bar">${breakdownBar}</div>
+          <div class="breakdown-legend">${breakdownLegend}</div>
+        </div>` : ''}
     </div>
-    ${listHtml}
+    <div class="inv-equip-bar">
+      <span>${state.weapon.emoji} ${state.weapon.name} (DMG: ${state.weapon.damage})</span>
+      <span>${armorHtml}</span>
+    </div>
+    ${cardsHtml}
   `;
 
   container.addEventListener('click', (e) => {
@@ -321,6 +459,7 @@ export function renderTravel(container, state, handlers) {
     { id: 'latam', label: 'Latin America', emoji: '🌎' },
     { id: 'europe', label: 'Europe', emoji: '🇪🇺' },
     { id: 'asia', label: 'Middle East & Asia', emoji: '🌏' },
+    { id: 'africa', label: 'West Africa', emoji: '🌍' },
   ];
 
   let html = '';

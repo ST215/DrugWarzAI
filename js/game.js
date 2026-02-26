@@ -14,6 +14,7 @@ import {
   NPC_DEALERS,
   LOAN_SHARK,
   GAME_CONFIG,
+  FLAVOR_MESSAGES,
 } from './data.js';
 
 // ---- Utility ----
@@ -27,11 +28,20 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 
+function getFlavorMessage(category, key, ...args) {
+  const cat = FLAVOR_MESSAGES[category];
+  if (!cat) return null;
+  const templates = cat[key] || cat._default;
+  if (!templates || templates.length === 0) return null;
+  return pick(templates)(...args);
+}
+
 // ---- State Factory ----
 export function createGameState(mode = 'classic') {
   const config = GAME_CONFIG[mode];
   const startLocation = LOCATIONS.find(l => l.id === 'atlanta') || pick(LOCATIONS.filter(l => l.region === 'usa'));
   const prices = generatePrices(startLocation);
+  const purity = generatePurity(startLocation);
 
   return {
     mode,
@@ -47,6 +57,7 @@ export function createGameState(mode = 'classic') {
     inventory: {},
     location: startLocation,
     prices,
+    purity,
     priceHistory: {},
     // Weapon
     weapon: WEAPONS[0], // fists
@@ -71,6 +82,10 @@ export function createGameState(mode = 'classic') {
     kills: 0,
     // Combat state (transient)
     combat: null,
+    // Cost basis tracking for P&L
+    costBasis: {},
+    // Session high/low prices
+    sessionHighLow: {},
     // Events log
     eventsLog: [],
     // Game over
@@ -148,12 +163,19 @@ export function buyDrug(state, drugId, quantity) {
   state.inventory[drugId] = (state.inventory[drugId] || 0) + quantity;
   state.totalBuys += totalCost;
 
+  // Cost basis tracking
+  if (!state.costBasis[drugId]) state.costBasis[drugId] = { totalCost: 0, totalQty: 0 };
+  state.costBasis[drugId].totalCost += totalCost;
+  state.costBasis[drugId].totalQty += quantity;
+
   if (drugId === 'fentanyl') {
     state.fentanylMoved += quantity;
     state.fentanylHeat = clamp(state.fentanylHeat + quantity * 8, 0, 100);
   }
 
-  return { success: true, message: `Bought ${quantity} ${getDrugName(drugId)} for $${totalCost.toLocaleString()}` };
+  const drugName = getDrugName(drugId);
+  const flavorMessage = getFlavorMessage('buy', drugId, quantity, totalCost, state.location.name, drugName);
+  return { success: true, message: `Bought ${quantity} ${drugName} for $${totalCost.toLocaleString()}`, flavorMessage };
 }
 
 export function sellDrug(state, drugId, quantity) {
@@ -167,6 +189,15 @@ export function sellDrug(state, drugId, quantity) {
   state.inventory[drugId] -= quantity;
   if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
 
+  // Reduce cost basis proportionally
+  const cb = state.costBasis?.[drugId];
+  if (cb && cb.totalQty > 0) {
+    const avgCost = cb.totalCost / cb.totalQty;
+    cb.totalCost -= avgCost * quantity;
+    cb.totalQty -= quantity;
+    if (cb.totalQty <= 0) delete state.costBasis[drugId];
+  }
+
   state.totalSells += totalRevenue;
   state.totalProfit += totalRevenue;
 
@@ -176,7 +207,9 @@ export function sellDrug(state, drugId, quantity) {
   }
 
   state.highestCash = Math.max(state.highestCash, state.cash);
-  return { success: true, message: `Sold ${quantity} ${getDrugName(drugId)} for $${totalRevenue.toLocaleString()}` };
+  const drugName = getDrugName(drugId);
+  const flavorMessage = getFlavorMessage('sell', drugId, quantity, totalRevenue, state.location.name, drugName);
+  return { success: true, message: `Sold ${quantity} ${drugName} for $${totalRevenue.toLocaleString()}`, flavorMessage };
 }
 
 // ---- Actions: Finance ----
@@ -330,6 +363,15 @@ export function assignDrugsToPlug(state, plugId, drugId, qty) {
 
   state.inventory[drugId] -= qty;
   if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+
+  // Reduce cost basis when giving drugs to plugs
+  const cb = state.costBasis?.[drugId];
+  if (cb && cb.totalQty > 0) {
+    const avgCost = cb.totalCost / cb.totalQty;
+    cb.totalCost -= avgCost * qty;
+    cb.totalQty -= qty;
+    if (cb.totalQty <= 0) delete state.costBasis[drugId];
+  }
 
   plug.drugId = drugId;
   plug.drugQty = qty;
@@ -531,6 +573,10 @@ export function bulkDeal(state, dealerId, drugId, qty, action) {
     state.cash -= totalCost;
     state.inventory[drugId] = (state.inventory[drugId] || 0) + qty;
     state.totalBuys += totalCost;
+    // Cost basis tracking for bulk buys
+    if (!state.costBasis[drugId]) state.costBasis[drugId] = { totalCost: 0, totalQty: 0 };
+    state.costBasis[drugId].totalCost += totalCost;
+    state.costBasis[drugId].totalQty += qty;
     if (drugId === 'fentanyl') {
       state.fentanylMoved += qty;
       state.fentanylHeat = clamp(state.fentanylHeat + qty * 8, 0, 100);
@@ -544,6 +590,14 @@ export function bulkDeal(state, dealerId, drugId, qty, action) {
     state.cash += totalRevenue;
     state.inventory[drugId] -= qty;
     if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+    // Reduce cost basis for bulk sells
+    const cb = state.costBasis?.[drugId];
+    if (cb && cb.totalQty > 0) {
+      const avgCost = cb.totalCost / cb.totalQty;
+      cb.totalCost -= avgCost * qty;
+      cb.totalQty -= qty;
+      if (cb.totalQty <= 0) delete state.costBasis[drugId];
+    }
     state.totalSells += totalRevenue;
     return { success: true, message: `Bulk sold ${qty} ${drug.name} to ${dealerData.name} for ${money(totalRevenue)}` };
   }
@@ -579,8 +633,20 @@ export function travel(state, locationId) {
     if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
   }
 
-  // New prices
+  // New prices and purity
   state.prices = generatePrices(newLocation);
+  state.purity = generatePurity(newLocation);
+
+  // Update session high/low
+  for (const drug of DRUGS) {
+    const price = state.prices[drug.id];
+    if (!state.sessionHighLow[drug.id]) {
+      state.sessionHighLow[drug.id] = { high: price, low: price };
+    } else {
+      state.sessionHighLow[drug.id].high = Math.max(state.sessionHighLow[drug.id].high, price);
+      state.sessionHighLow[drug.id].low = Math.min(state.sessionHighLow[drug.id].low, price);
+    }
+  }
 
   // Debt interest
   if (state.debt > 0) {
@@ -622,7 +688,8 @@ export function travel(state, locationId) {
   }
 
   state.highestCash = Math.max(state.highestCash, state.cash);
-  return { success: true, events };
+  const flavorMessage = getFlavorMessage('travel', newLocation.id, newLocation.name);
+  return { success: true, events, flavorMessage };
 }
 
 // ---- Stay the Night (same city, advance day) ----
@@ -636,8 +703,20 @@ export function stayNight(state) {
     if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
   }
 
-  // Regenerate prices (same location, new day)
+  // Regenerate prices and purity (same location, new day)
   state.prices = generatePrices(state.location);
+  state.purity = generatePurity(state.location);
+
+  // Update session high/low
+  for (const drug of DRUGS) {
+    const price = state.prices[drug.id];
+    if (!state.sessionHighLow[drug.id]) {
+      state.sessionHighLow[drug.id] = { high: price, low: price };
+    } else {
+      state.sessionHighLow[drug.id].high = Math.max(state.sessionHighLow[drug.id].high, price);
+      state.sessionHighLow[drug.id].low = Math.min(state.sessionHighLow[drug.id].low, price);
+    }
+  }
 
   // Debt interest
   if (state.debt > 0) {
@@ -673,7 +752,8 @@ export function stayNight(state) {
   }
 
   state.highestCash = Math.max(state.highestCash, state.cash);
-  return { success: true, events };
+  const flavorMessage = pick(FLAVOR_MESSAGES.stayNight)(state.location.name);
+  return { success: true, events, flavorMessage };
 }
 
 // ---- Combat ----
@@ -970,6 +1050,10 @@ export function loadGame() {
     state.location = LOCATIONS.find(l => l.id === (state.locationId || state.location?.id)) || LOCATIONS[0];
     // Restore weapon object
     if (state.weapon?.id) state.weapon = WEAPONS.find(w => w.id === state.weapon.id) || WEAPONS[0];
+    // Migration guards
+    if (!state.costBasis) state.costBasis = {};
+    if (!state.sessionHighLow) state.sessionHighLow = {};
+    if (!state.purity) state.purity = {};
     return state;
   } catch { return null; }
 }
@@ -990,6 +1074,49 @@ export function addHighScore(name, score, mode, days) {
   const top = scores.slice(0, 10);
   localStorage.setItem('drugwarz_highscores', JSON.stringify(top));
   return top;
+}
+
+// ---- Purity System ----
+export function generatePurity(location) {
+  const purity = {};
+  for (const drug of DRUGS) {
+    const mod = location.priceModifiers?.[drug.id];
+    let basePurity;
+    if (mod && mod < 0.5) {
+      // Source location — high purity
+      basePurity = 70 + Math.floor(Math.random() * 31); // 70-100%
+    } else if (mod && mod < 0.8) {
+      basePurity = 55 + Math.floor(Math.random() * 31); // 55-85%
+    } else {
+      // Consumer market — lower purity
+      basePurity = 40 + Math.floor(Math.random() * 31); // 40-70%
+    }
+    purity[drug.id] = basePurity;
+  }
+  return purity;
+}
+
+// ---- Cost Basis & Price Helpers ----
+export function getAvgCost(state, drugId) {
+  const cb = state.costBasis?.[drugId];
+  if (!cb || cb.totalQty <= 0) return 0;
+  return cb.totalCost / cb.totalQty;
+}
+
+export function getPriceChange(state, drugId) {
+  const history = state.priceHistory?.[drugId];
+  if (!history || history.length === 0) return { change: 0, pct: 0 };
+  const prev = history[history.length - 1];
+  const current = state.prices[drugId];
+  const change = current - prev;
+  const pct = prev > 0 ? (change / prev) * 100 : 0;
+  return { change, pct };
+}
+
+export function getSessionHighLow(state, drugId) {
+  const hl = state.sessionHighLow?.[drugId];
+  if (!hl) return { high: state.prices[drugId], low: state.prices[drugId] };
+  return hl;
 }
 
 // ---- Helpers ----

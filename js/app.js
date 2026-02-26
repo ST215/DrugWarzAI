@@ -9,7 +9,7 @@ import {
   interactDealer, payTribute, bulkDeal, borrowLoan,
 } from './game.js';
 
-import { CITY_ITEMS, NPC_DEALERS, DRUGS } from './data.js';
+import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.js';
 
 import {
   renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
@@ -21,7 +21,7 @@ import {
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
   animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert,
-  ParticleBackground,
+  ParticleBackground, tickerFlash, animateTravelModal,
 } from './animations.js';
 
 // ---- DOM ----
@@ -146,6 +146,8 @@ function renderTab() {
     case 'market':
       renderMarket(gameContent, state, handlers);
       staggerIn(gameContent, 'tbody tr');
+      // Flash price tickers after travel/stay
+      requestAnimationFrame(() => tickerFlash(gameContent));
       break;
     case 'inventory':
       renderInventory(gameContent, state, handlers);
@@ -177,8 +179,9 @@ function handleBuy(drugId, qty) {
   const result = buyDrug(state, drugId, qty);
   if (result.success) {
     playBuy();
-    showToast(toastContainer, result.message, 'success');
-    state.eventsLog.push({ day: state.day, event: result.message });
+    const displayMsg = result.flavorMessage || result.message;
+    showToast(toastContainer, displayMsg, 'success');
+    state.eventsLog.push({ day: state.day, event: displayMsg });
     const row = gameContent.querySelector(`tr[data-drug="${drugId}"]`);
     if (row) flashElement(row, 'rgba(52,199,89,0.15)');
   } else {
@@ -192,8 +195,9 @@ function handleSell(drugId, qty) {
   const result = sellDrug(state, drugId, qty);
   if (result.success) {
     playSell();
-    showToast(toastContainer, result.message, 'success');
-    state.eventsLog.push({ day: state.day, event: result.message });
+    const displayMsg = result.flavorMessage || result.message;
+    showToast(toastContainer, displayMsg, 'success');
+    state.eventsLog.push({ day: state.day, event: displayMsg });
     const cashEl = document.getElementById('hud-cash');
     if (cashEl) pulse(cashEl);
   } else {
@@ -210,18 +214,40 @@ function handleStayNight() {
 
   if (result.events.length > 0) eventQueue.push(...result.events);
 
-  state.eventsLog.push({ day: state.day, event: `Stayed the night in ${state.location.name}.` });
+  const stayMsg = result.flavorMessage || `Stayed the night in ${state.location.name}. Day ${state.day}.`;
+  state.eventsLog.push({ day: state.day, event: stayMsg });
   activeTab = 'market';
   renderGame();
-  showToast(toastContainer, `Stayed the night in ${state.location.name}. Day ${state.day}.`, 'info');
+  showToast(toastContainer, stayMsg, 'info');
 
   if (eventQueue.length > 0) processEventQueue();
   if (state.gameOver && eventQueue.length === 0) goToGameOver();
 }
 
 // ---- Travel ----
-function handleTravel(locationId) {
+async function handleTravel(locationId) {
+  // Pre-check: can we afford travel?
+  const newLoc = LOCATIONS.find(l => l.id === locationId);
+  let travelCost = newLoc?.travelCost || 0;
+  if (state.hasSpeedBoat && newLoc?.region !== 'usa') travelCost = Math.round(travelCost * 0.5);
+  if (travelCost > state.cash) {
+    showToast(toastContainer, `Not enough cash! Travel costs $${travelCost.toLocaleString()}.`, 'error');
+    return;
+  }
+  if (locationId === state.location.id) return;
+
   playTravel();
+
+  // Animate travel
+  const fromCity = state.location.name;
+  const fromId = state.location.id;
+  const fromCoords = LOCATION_COORDS[fromId];
+  const toCoords = LOCATION_COORDS[locationId];
+  const toCity = newLoc?.name || locationId;
+
+  await animateTravelModal(eventOverlay, fromCity, toCity, fromCoords, toCoords);
+
+  // Execute actual game logic
   const result = travel(state, locationId);
 
   if (!result.success) {
@@ -235,10 +261,11 @@ function handleTravel(locationId) {
 
   if (otherEvents.length > 0) eventQueue.push(...otherEvents);
 
-  state.eventsLog.push({ day: state.day, event: `Traveled to ${state.location.name}.` });
+  const travelMsg = result.flavorMessage || `Arrived in ${state.location.name}. Day ${state.day}.`;
+  state.eventsLog.push({ day: state.day, event: travelMsg });
   activeTab = 'market';
   renderGame();
-  showToast(toastContainer, `Arrived in ${state.location.name}. Day ${state.day}.`, 'info');
+  showToast(toastContainer, travelMsg, 'info');
 
   // Handle combat first, then other events
   if (combatEvents.length > 0) {

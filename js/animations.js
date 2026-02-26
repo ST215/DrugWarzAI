@@ -97,6 +97,104 @@ export function animateEventOut(overlayEl, modalEl) {
   });
 }
 
+// ---- Travel Modal Animation ----
+export function animateTravelModal(overlayEl, fromCity, toCity, fromCoords, toCoords) {
+  return new Promise(resolve => {
+    const modal = overlayEl.querySelector('.event-modal');
+    modal.className = 'event-modal';
+
+    // Build the map with dots and plane
+    const mapW = 100, mapH = 100;
+    const fx = fromCoords?.x ?? 50, fy = fromCoords?.y ?? 50;
+    const tx = toCoords?.x ?? 50, ty = toCoords?.y ?? 50;
+
+    modal.innerHTML = `
+      <div class="event-title info">✈️ Traveling</div>
+      <div class="travel-route">${fromCity} → ${toCity}</div>
+      <div class="travel-map" id="travel-map">
+        <svg class="travel-path-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <line x1="${fx}" y1="${fy}" x2="${tx}" y2="${ty}" stroke="rgba(74,158,255,0.3)" stroke-width="0.5" stroke-dasharray="2,2"/>
+        </svg>
+        <div class="travel-dot travel-dot-from" style="left:${fx}%;top:${fy}%;" title="${fromCity}"></div>
+        <div class="travel-dot travel-dot-to" style="left:${tx}%;top:${ty}%;" title="${toCity}"></div>
+        <div class="travel-plane" id="travel-plane" style="left:${fx}%;top:${fy}%;">✈️</div>
+        <div class="travel-label travel-label-from" style="left:${fx}%;top:${fy + 5}%;">${fromCity}</div>
+        <div class="travel-label travel-label-to" style="left:${tx}%;top:${ty + 5}%;">${toCity}</div>
+      </div>
+      <div class="travel-status" id="travel-status">Departing ${fromCity}...</div>
+    `;
+
+    overlayEl.classList.add('active');
+    animate(modal, {
+      scale: [0.85, 1],
+      opacity: [0, 1],
+      duration: 300,
+      ease: 'outBack',
+    });
+
+    const planeEl = modal.querySelector('#travel-plane');
+    const statusEl = modal.querySelector('#travel-status');
+
+    // Calculate rotation angle
+    const dx = tx - fx;
+    const dy = ty - fy;
+    const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+    planeEl.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+
+    // Status updates
+    setTimeout(() => { statusEl.textContent = 'In transit...'; }, 800);
+    setTimeout(() => { statusEl.textContent = `Approaching ${toCity}...`; }, 2000);
+
+    // Animate plane along path
+    animate(planeEl, {
+      left: [`${fx}%`, `${tx}%`],
+      top: [`${fy}%`, `${ty}%`],
+      duration: 2500,
+      ease: 'inOutQuad',
+      onComplete: () => {
+        statusEl.textContent = `Arrived in ${toCity}`;
+        statusEl.style.color = 'var(--green)';
+
+        // Brief pause then fade out
+        setTimeout(() => {
+          animate(modal, {
+            scale: [1, 0.9],
+            opacity: [1, 0],
+            duration: 250,
+            ease: 'inQuart',
+            onComplete: () => {
+              overlayEl.classList.remove('active');
+              modal.style.opacity = '';
+              modal.style.transform = '';
+              resolve();
+            },
+          });
+        }, 500);
+      },
+    });
+  });
+}
+
+// ---- Price Ticker Flash ----
+export function animatePriceChange(el, direction) {
+  const cls = direction === 'up' ? 'ticker-flash-up' : 'ticker-flash-down';
+  el.classList.add(cls);
+  el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
+}
+
+export function tickerFlash(containerEl) {
+  const cells = containerEl.querySelectorAll('.bloomberg-price-cell');
+  cells.forEach(cell => {
+    const changeEl = cell.querySelector('.bloomberg-change');
+    if (!changeEl) return;
+    const isUp = changeEl.classList.contains('change-up');
+    const isDown = changeEl.classList.contains('change-down');
+    if (isUp || isDown) {
+      animatePriceChange(cell.closest('tr'), isUp ? 'up' : 'down');
+    }
+  });
+}
+
 // ---- Particles background ----
 export class ParticleBackground {
   constructor(canvas) {
