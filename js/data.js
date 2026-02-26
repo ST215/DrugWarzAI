@@ -7,10 +7,10 @@ export const DRUGS = [
     id: 'weed',
     name: 'Weed',
     emoji: '🌿',
-    minPrice: 300,
-    maxPrice: 900,
+    minPrice: 200,
+    maxPrice: 1200,
     category: 'low',
-    volatility: 0.3,
+    volatility: 0.4,
     heat: 1,
     description: 'Classic green. Low risk, low reward.',
   },
@@ -43,7 +43,7 @@ export const DRUGS = [
     minPrice: 1200,
     maxPrice: 4000,
     category: 'mid',
-    volatility: 0.5,
+    volatility: 0.7,
     heat: 3,
     description: 'MDMA. Party fuel with decent margins.',
   },
@@ -84,10 +84,10 @@ export const DRUGS = [
     id: 'cocaine',
     name: 'Cocaine',
     emoji: '❄️',
-    minPrice: 10000,
-    maxPrice: 35000,
+    minPrice: 8000,
+    maxPrice: 45000,
     category: 'high',
-    volatility: 0.7,
+    volatility: 0.8,
     heat: 7,
     description: 'White gold. High margins, high risk.',
   },
@@ -95,10 +95,10 @@ export const DRUGS = [
     id: 'heroin',
     name: 'Heroin',
     emoji: '🔥',
-    minPrice: 8000,
-    maxPrice: 28000,
+    minPrice: 6000,
+    maxPrice: 35000,
     category: 'high',
-    volatility: 0.7,
+    volatility: 0.8,
     heat: 8,
     description: 'Heavy trade. Serious consequences.',
   },
@@ -109,7 +109,7 @@ export const DRUGS = [
     minPrice: 5000,
     maxPrice: 22000,
     category: 'high',
-    volatility: 0.8,
+    volatility: 0.9,
     heat: 8,
     description: 'Crystal. Volatile prices, volatile life.',
   },
@@ -322,6 +322,17 @@ export const LOCATIONS = [
     priceModifiers: { heroin: 0.4, meth: 0.35, ketamine: 0.3 },
     dangerLevel: 7,
     travelCost: 4000,
+  },
+  // ---- West Africa ----
+  {
+    id: 'lagos',
+    name: 'Lagos',
+    description: 'West Africa\'s hustle capital. Cocaine transit hub to Europe.',
+    region: 'africa',
+    color: '#2ecc71',
+    priceModifiers: { cocaine: 0.55, heroin: 0.7, meth: 0.8 },
+    dangerLevel: 8,
+    travelCost: 3500,
   },
 ];
 
@@ -603,6 +614,34 @@ export const RANDOM_EVENTS = [
     effect: 'expand_inventory',
     amount: 10,
   },
+  {
+    id: 'supply_drought',
+    type: 'price',
+    probability: 0.06,
+    title: 'SUPPLY DROUGHT',
+    getMessage: (drug) => `Global supply of ${drug.name} has dried up! Prices through the roof!`,
+    effect: 'price_multiply',
+    multiplier: 3.5,
+  },
+  {
+    id: 'port_seizure',
+    type: 'price',
+    probability: 0.07,
+    title: 'PORT SEIZURE',
+    getMessage: (drug) => `Customs seized a massive ${drug.name} shipment at the port! Supply is scarce!`,
+    effect: 'price_multiply',
+    multiplier: 2.5,
+    targetCategory: 'high',
+  },
+  {
+    id: 'cartel_war',
+    type: 'price',
+    probability: 0.05,
+    title: 'CARTEL WAR',
+    getMessage: (drug) => `Cartel turf war flooded the streets with cheap ${drug.name}! Fire sale!`,
+    effect: 'price_multiply',
+    multiplier: 0.3,
+  },
 ];
 
 export const GOVERNMENT_STRIKE_EVENTS = [
@@ -781,6 +820,145 @@ export const LOAN_SHARK = {
     { amount: 50000, interestRate: 0.20, label: '$50K', requirement: 'Net worth > $50K' },
     { amount: 100000, interestRate: 0.25, label: '$100K', requirement: 'Net worth > $100K' },
   ],
+};
+
+// ---- FLAVOR MESSAGES ----
+export const FLAVOR_MESSAGES = {
+  buy: {
+    cocaine: [
+      (qty, cost, city) => `Copped ${qty} bricks of pure snow in ${city} for $${cost.toLocaleString()}. The cartel's finest.`,
+      (qty, cost, city) => `${qty} keys of Colombian white secured in ${city}. That's $${cost.toLocaleString()} well spent.`,
+      (qty, cost) => `Picked up ${qty} of the good stuff — $${cost.toLocaleString()} out the door. Nose candy don't sell itself.`,
+    ],
+    heroin: [
+      (qty, cost, city) => `Scored ${qty} bundles of brown sugar in ${city}. $${cost.toLocaleString()} to the connect.`,
+      (qty, cost) => `${qty} stamps of diesel copped for $${cost.toLocaleString()}. The fiends are waiting.`,
+      (qty, cost, city) => `Loaded up on ${qty} packs of china white in ${city}. $${cost.toLocaleString()} deep.`,
+    ],
+    weed: [
+      (qty, cost, city) => `Grabbed ${qty} pounds of loud in ${city} for $${cost.toLocaleString()}. Smells like money.`,
+      (qty, cost) => `${qty} zips of gas secured — $${cost.toLocaleString()}. Stay lifted, stay profitable.`,
+      (qty, cost) => `Copped ${qty} of that sticky icky for $${cost.toLocaleString()}. The dispensary special.`,
+    ],
+    meth: [
+      (qty, cost, city) => `Picked up ${qty} bags of crystal in ${city}. $${cost.toLocaleString()} to the cook.`,
+      (qty, cost) => `${qty} shards of blue magic for $${cost.toLocaleString()}. Heisenberg would be proud.`,
+      (qty, cost) => `Loaded ${qty} of the glass — $${cost.toLocaleString()}. Tweakers love this batch.`,
+    ],
+    fentanyl: [
+      (qty, cost, city) => `${qty} packs of fent secured in ${city}. $${cost.toLocaleString()}. Playing with fire.`,
+      (qty, cost) => `Copped ${qty} of the lethal — $${cost.toLocaleString()}. Government's got eyes on you now.`,
+      (qty, cost) => `${qty} of the deadliest product on the street. $${cost.toLocaleString()}. Watch your back.`,
+    ],
+    _default: [
+      (qty, cost, city, name) => `Bought ${qty} ${name} in ${city} for $${cost.toLocaleString()}. Let's flip it.`,
+      (qty, cost, city, name) => `Secured ${qty} units of ${name} for $${cost.toLocaleString()}. Time to find a buyer.`,
+      (qty, cost, city, name) => `Copped ${qty} ${name} — $${cost.toLocaleString()} invested. Money moves.`,
+    ],
+  },
+  sell: {
+    cocaine: [
+      (qty, rev, city) => `Moved ${qty} bricks of blow in ${city} for $${rev.toLocaleString()}. Pure profit, baby.`,
+      (qty, rev) => `Flipped ${qty} keys of snow — $${rev.toLocaleString()} in the bag. Scarface vibes.`,
+      (qty, rev, city) => `${qty} of the white sold in ${city}. $${rev.toLocaleString()} richer. The game is good.`,
+    ],
+    heroin: [
+      (qty, rev, city) => `Pushed ${qty} bundles in ${city}. $${rev.toLocaleString()} cash money. Dark trade pays.`,
+      (qty, rev) => `${qty} stamps off the corner — $${rev.toLocaleString()}. The fiends keep coming back.`,
+      (qty, rev) => `Unloaded ${qty} of the brown. $${rev.toLocaleString()} secured. Grim business.`,
+    ],
+    weed: [
+      (qty, rev, city) => `Sold ${qty} of the green in ${city}. $${rev.toLocaleString()} earned. Easy money.`,
+      (qty, rev) => `Moved ${qty} pounds — $${rev.toLocaleString()}. The mellowest hustle in the game.`,
+      (qty, rev) => `${qty} zips of loud sold. $${rev.toLocaleString()} in pocket. Stay smokin'.`,
+    ],
+    _default: [
+      (qty, rev, city, name) => `Sold ${qty} ${name} in ${city} for $${rev.toLocaleString()}. Cha-ching.`,
+      (qty, rev, city, name) => `Moved ${qty} units of ${name} — $${rev.toLocaleString()}. Business is booming.`,
+      (qty, rev, city, name) => `Flipped ${qty} ${name} for $${rev.toLocaleString()}. Another day, another dollar.`,
+    ],
+  },
+  travel: {
+    miami: [
+      (city) => `Welcome to Miami. Palm trees, speedboats, and kilos of opportunity.`,
+      (city) => `Touched down in the Magic City. The cocaine capital of the Americas.`,
+      (city) => `Miami heat hits different when you're carrying weight.`,
+    ],
+    nyc: [
+      () => `The Big Apple. Five boroughs of opportunity and danger.`,
+      () => `New York, New York. The city that never sleeps... and neither do the dealers.`,
+      () => `Concrete jungle where dreams are made of. And nightmares too.`,
+    ],
+    la: [
+      () => `Welcome to LA. Hollywood smiles hiding back-alley deals.`,
+      () => `City of Angels? More like city of hustlers. The sun always shines on the game.`,
+      () => `Los Angeles. Land of palm trees, Lowriders, and illicit substances.`,
+    ],
+    medellin: [
+      () => `Medellín. The ghost of Pablo watches over every transaction here.`,
+      () => `Welcome to the cartel's heartland. Pure product, pure danger.`,
+      () => `The eternal spring city. Beautiful views... and beautiful cocaine.`,
+    ],
+    amsterdam: [
+      () => `Amsterdam. Where the coffeeshops are legal and the real deals happen in the shadows.`,
+      () => `Welcome to the Dam. Europe's drug supermarket is open for business.`,
+      () => `The canals of Amsterdam hide more than just bicycles.`,
+    ],
+    kabul: [
+      () => `Kabul. The poppy fields stretch to the horizon. You're in opium country now.`,
+      () => `Welcome to the graveyard of empires. The heroin flows like water here.`,
+      () => `Afghanistan's finest. The Taliban tax everything, but the product is unmatched.`,
+    ],
+    bangkok: [
+      () => `Bangkok. The Golden Triangle's gateway city. Anything goes for a price.`,
+      () => `Welcome to the city of temples... and the meth capital of Southeast Asia.`,
+      () => `Bangkok never sleeps. Neither does the yaba trade.`,
+    ],
+    lagos: [
+      () => `Lagos. The hustle never stops in Africa's megacity. Cocaine flows through here to Europe.`,
+      () => `Welcome to Naija. Organized chaos and organized crime, side by side.`,
+      () => `Lagos — 20 million people, and half of them are on the hustle. You'll fit right in.`,
+    ],
+    _default: [
+      (city) => `Arrived in ${city}. New city, new prices, new opportunities.`,
+      (city) => `Touched down in ${city}. Time to check the market.`,
+      (city) => `Welcome to ${city}. Let's see what's moving on the streets.`,
+    ],
+  },
+  stayNight: [
+    (city) => `Laid low in ${city} overnight. The streets have new prices this morning.`,
+    (city) => `Spent the night in ${city}. New day, new deals. The market never stops.`,
+    (city) => `Crashed in a safehouse in ${city}. Woke up to fresh market intel.`,
+    (city) => `Another night in ${city}. The game goes on. Prices shuffled overnight.`,
+  ],
+};
+
+// ---- LOCATION COORDINATES (normalized 0-100 grid for travel map) ----
+export const LOCATION_COORDS = {
+  // USA
+  miami:    { x: 30, y: 55 },
+  nyc:      { x: 32, y: 35 },
+  la:       { x: 10, y: 42 },
+  chicago:  { x: 25, y: 35 },
+  detroit:  { x: 27, y: 32 },
+  atlanta:  { x: 28, y: 48 },
+  houston:  { x: 20, y: 55 },
+  portland: { x: 8,  y: 28 },
+  // Latin America
+  medellin: { x: 25, y: 70 },
+  bogota:   { x: 24, y: 68 },
+  caracas:  { x: 30, y: 65 },
+  tijuana:  { x: 10, y: 50 },
+  sinaloa:  { x: 12, y: 52 },
+  // Middle East / Asia
+  kabul:    { x: 68, y: 35 },
+  kandahar: { x: 66, y: 38 },
+  bangkok:  { x: 78, y: 55 },
+  // Europe
+  amsterdam: { x: 48, y: 25 },
+  marseille: { x: 48, y: 32 },
+  // Africa
+  lagos:    { x: 47, y: 58 },
 };
 
 export const GAME_CONFIG = {
