@@ -4,15 +4,16 @@
 
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
-  buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug,
+  buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
+  interactDealer, payTribute, bulkDeal, borrowLoan,
 } from './game.js';
 
-import { CITY_ITEMS } from './data.js';
+import { CITY_ITEMS, NPC_DEALERS, DRUGS } from './data.js';
 
 import {
   renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
-  renderInventory, renderTravel, renderShop, renderPlugs, renderFinance,
+  renderInventory, renderTravel, renderShop, renderPlugs, renderDealers, renderFinance,
   renderCombat, renderAssignPlugOverlay, renderEvent, renderGameOver,
   renderHighScores, renderHighScoresInline, renderHelp, renderTechStack,
 } from './ui.js';
@@ -136,6 +137,9 @@ function renderTab() {
     onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
     onBuyWeapon: handleBuyWeapon, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
     onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
+    onAutoAssign: handleAutoAssign,
+    onDealerInteract: handleDealerInteract, onPayTribute: handlePayTribute, onBulkDeal: handleBulkDeal,
+    onBorrowLoan: handleBorrowLoan,
   };
 
   switch (activeTab) {
@@ -153,8 +157,11 @@ function renderTab() {
     case 'shop':
       renderShop(gameContent, state, handlers);
       break;
-    case 'plugs':
+    case 'team':
       renderPlugs(gameContent, state, handlers);
+      break;
+    case 'plugs':
+      renderDealers(gameContent, state, handlers);
       break;
     case 'finance':
       renderFinance(gameContent, state, handlers);
@@ -285,7 +292,12 @@ function handleBuyItem(itemId) {
   renderGame();
 }
 
-// ---- Plugs ----
+// ---- Plugs / Team ----
+function handleAutoAssign() {
+  const r = autoAssignPlugs(state);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
 function handleHirePlug(plugTypeId) {
   const r = hirePlug(state, plugTypeId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
@@ -313,6 +325,97 @@ function handleAssignPlug(plugId) {
   if (dismissBtn) {
     dismissBtn.addEventListener('click', () => animateEventOut(eventOverlay, eventModal), { once: true });
   }
+}
+
+// ---- NPC Dealers ----
+function handleDealerInteract(dealerId, action) {
+  const r = interactDealer(state, dealerId, action);
+  if (r.combat) {
+    showToast(toastContainer, r.message, 'warning');
+    renderGame();
+    showCombat();
+  } else {
+    // Show dialogue in event overlay
+    const dealer = NPC_DEALERS.find(d => d.id === dealerId);
+    const modal = eventModal;
+    modal.className = 'event-modal';
+    modal.innerHTML = `
+      <div class="event-title info">${dealer?.emoji || ''} ${dealer?.name || 'Dealer'}</div>
+      <div class="event-message">${r.message}</div>
+      <button class="btn btn-primary" id="btn-dismiss-event">Close</button>
+    `;
+    animateEventIn(eventOverlay, eventModal);
+    modal.querySelector('#btn-dismiss-event').addEventListener('click', () => {
+      animateEventOut(eventOverlay, eventModal);
+    }, { once: true });
+  }
+}
+
+function handlePayTribute(dealerId) {
+  const r = payTribute(state, dealerId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+
+function handleBulkDeal(dealerId) {
+  const dealer = NPC_DEALERS.find(d => d.id === dealerId);
+  if (!dealer) return;
+  // Show bulk deal overlay with the dealer's specialty drug
+  const drug = DRUGS.find(d => d.id === dealer.specialDrug);
+  const price = state.prices[dealer.specialDrug];
+  const discountedPrice = Math.round(price * dealer.bulkDiscount);
+  const owned = state.inventory[dealer.specialDrug] || 0;
+  const modal = eventModal;
+  modal.className = 'event-modal';
+  const invCount = Object.values(state.inventory).reduce((s, q) => s + q, 0);
+  const maxBuy = Math.min(state.inventorySize - invCount, Math.floor(state.cash / discountedPrice));
+
+  modal.innerHTML = `
+    <div class="event-title info">${dealer.emoji} Bulk Deal with ${dealer.name}</div>
+    <div class="event-message">
+      ${drug?.emoji || ''} <strong>${drug?.name}</strong> — Market: $${price.toLocaleString()} | Bulk: $${discountedPrice.toLocaleString()} (${Math.round((1 - dealer.bulkDiscount) * 100)}% off)
+      <br>You own: ${owned} | Can buy: ${maxBuy}
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:1rem;">
+      <input type="number" class="finance-input" id="bulk-qty" placeholder="Qty" min="1" value="1" style="max-width:100px;">
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;">
+      <button class="btn btn-success" id="bulk-buy" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
+      <button class="btn btn-danger" id="bulk-sell" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
+      <button class="btn" id="btn-dismiss-event">Cancel</button>
+    </div>
+  `;
+  animateEventIn(eventOverlay, eventModal);
+
+  modal.querySelector('#bulk-buy')?.addEventListener('click', () => {
+    const qty = parseInt(modal.querySelector('#bulk-qty').value) || 1;
+    const r = bulkDeal(state, dealerId, dealer.specialDrug, qty, 'buy');
+    showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+    if (r.success) playBuy();
+    animateEventOut(eventOverlay, eventModal);
+    renderGame();
+  }, { once: true });
+
+  modal.querySelector('#bulk-sell')?.addEventListener('click', () => {
+    const qty = parseInt(modal.querySelector('#bulk-qty').value) || 1;
+    const r = bulkDeal(state, dealerId, dealer.specialDrug, qty, 'sell');
+    showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+    if (r.success) playSell();
+    animateEventOut(eventOverlay, eventModal);
+    renderGame();
+  }, { once: true });
+
+  modal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => {
+    animateEventOut(eventOverlay, eventModal);
+  }, { once: true });
+}
+
+// ---- Loan ----
+function handleBorrowLoan(amount) {
+  const r = borrowLoan(state, amount);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
 }
 
 // ---- Combat ----

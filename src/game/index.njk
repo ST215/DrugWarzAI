@@ -1,0 +1,63 @@
+---
+layout: false
+pageTitle: "Play Drug Warz"
+pageDescription: "Play Drug Warz AI — a modern browser drug trading game. No downloads, no frameworks, just pure gameplay."
+---
+<!DOCTYPE html>
+<html lang="{{ lang or 'en' }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Play Drug Warz AI</title>
+  <meta name="description" content="Play Drug Warz AI — a modern browser drug trading game. Buy low, sell high, survive.">
+  <link rel="canonical" href="https://drugwarz.ai{{ page.url }}">
+  <meta property="og:title" content="Play Drug Warz AI">
+  <meta property="og:description" content="A modern browser reimagining of the classic Drug Wars game.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://drugwarz.ai{{ page.url }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/main.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Drug Warz AI",
+    "description": "A modern browser reimagining of the classic Drug Wars game.",
+    "url": "https://drugwarz.ai/game/",
+    "applicationCategory": "Game",
+    "operatingSystem": "Web Browser",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="particles-canvas"></canvas>
+
+  <div id="app">
+    <div class="game-hud" id="game-hud" style="display:none"></div>
+
+    <div class="screen title-screen" id="screen-title"></div>
+    <div class="screen mode-screen" id="screen-mode"></div>
+    <div class="screen game-screen" id="screen-game">
+      <nav class="game-nav" id="game-nav"></nav>
+      <div id="game-content"></div>
+    </div>
+    <div class="screen gameover-screen" id="screen-gameover"></div>
+    <div class="screen" id="screen-scores" style="justify-content:center;min-height:100vh;"></div>
+    <div class="screen" id="screen-help" style="min-height:100vh;padding-top:2rem;"></div>
+
+    <div id="tech-container"></div>
+  </div>
+
+  <div class="event-overlay" id="event-overlay">
+    <div class="event-modal"></div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

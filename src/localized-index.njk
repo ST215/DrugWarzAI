@@ -1,0 +1,62 @@
+---
+pagination:
+  data: languages
+  size: 1
+  alias: locale
+permalink: "{{ locale.code }}/index.html"
+layout: base.njk
+eleventyComputed:
+  lang: "{{ locale.code }}"
+  pageTitle: "{{ 'hero_tagline' | i18n }}"
+  pageDescription: "{{ 'hero_description' | i18n }}"
+---
+
+<div class="page-content" style="text-align:center;padding-top:4rem;">
+  <h1 style="font-size:clamp(2.5rem, 8vw, 5rem);font-weight:900;margin-bottom:0.5rem;">DRUG <span style="color:var(--accent);">WARZ</span></h1>
+  <p style="font-size:1.1rem;color:var(--text-secondary);letter-spacing:0.15em;text-transform:uppercase;margin-bottom:1rem;">{% t "hero_tagline" %}</p>
+  <p style="max-width:560px;margin:0 auto 2rem;color:var(--text-muted);line-height:1.7;">
+    {% t "hero_description" %}
+  </p>
+
+  <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;margin-bottom:3rem;">
+    <a href="/{{ lang }}/game/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0.75rem 2rem;background:var(--accent);color:#fff;border-radius:var(--radius);text-decoration:none;font-weight:700;font-size:1.1rem;">{% t "btn_play_now" %}</a>
+    <a href="/{{ lang }}/history/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0.75rem 2rem;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);text-decoration:none;font-weight:600;">{% t "btn_read_history" %}</a>
+    <a href="https://t.me/drugwarz" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0.75rem 2rem;background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);text-decoration:none;font-weight:600;">Telegram</a>
+  </div>
+
+  <section style="text-align:left;max-width:720px;margin:0 auto;">
+    <h2 style="font-size:1.5rem;margin-bottom:1.5rem;text-align:center;">{% t "features_title" %}</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:1rem;">
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">🌍</div>
+        <strong>{% t "feat_cities" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_cities_desc" %}</p>
+      </div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">💊</div>
+        <strong>{% t "feat_drugs" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_drugs_desc" %}</p>
+      </div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">⚔️</div>
+        <strong>{% t "feat_combat" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_combat_desc" %}</p>
+      </div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">🤝</div>
+        <strong>{% t "feat_dealers" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_dealers_desc" %}</p>
+      </div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">👥</div>
+        <strong>{% t "feat_crew" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_crew_desc" %}</p>
+      </div>
+      <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+        <div style="font-size:1.5rem;margin-bottom:0.25rem;">🏠</div>
+        <strong>{% t "feat_properties" %}</strong>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:0.25rem;">{% t "feat_properties_desc" %}</p>
+      </div>
+    </div>
+  </section>
+</div>

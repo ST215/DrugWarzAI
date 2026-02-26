@@ -1,16 +1,26 @@
 {
   "name": "drugwarzai",
   "version": "1.0.0",
-  "description": "",
+  "description": "A modern browser reimagining of the classic Drug Wars game",
   "main": "index.js",
   "scripts": {
+    "dev": "eleventy --config=eleventy.config.cjs --serve",
+    "build": "eleventy --config=eleventy.config.cjs",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": [],
+  "keywords": [
+    "drug-wars",
+    "browser-game",
+    "javascript",
+    "vanilla-js"
+  ],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
     "animejs": "^4.3.6"
+  },
+  "devDependencies": {
+    "@11ty/eleventy": "^3.1.2"
   }
 }

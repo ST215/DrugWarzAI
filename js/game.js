@@ -11,6 +11,7 @@ import {
   WEAPONS,
   PROPERTIES,
   PLUG_TYPES,
+  NPC_DEALERS,
   LOAN_SHARK,
   GAME_CONFIG,
 } from './data.js';
@@ -54,6 +55,10 @@ export function createGameState(mode = 'classic') {
     totalPropertyIncome: 0,
     // Plugs
     plugs: [], // { type, drugId, drugQty, daysLeft, earnings, status }
+    // NPC Dealers
+    dealers: Object.fromEntries(NPC_DEALERS.map(d => [d.id, { status: 'neutral', lastInteraction: 0 }])),
+    loanTier: 0,
+    loansRepaid: 0,
     // Fentanyl
     fentanylMoved: 0,
     fentanylHeat: 0,
@@ -180,12 +185,37 @@ export function payDebt(state, amount) {
   if (payment <= 0) return { success: false, message: 'Nothing to pay!' };
   state.cash -= payment;
   state.debt -= payment;
+  if (state.debt <= 0) {
+    state.loansRepaid = (state.loansRepaid || 0) + 1;
+    state.currentInterestRate = null;
+  }
   return {
     success: true,
     message: state.debt <= 0
       ? LOAN_SHARK.messages.paid
       : `Paid $${payment.toLocaleString()}. Remaining: $${state.debt.toLocaleString()}`,
   };
+}
+
+// ---- Actions: Borrow Loan ----
+export function borrowLoan(state, amount) {
+  if (state.debt > 0) return { success: false, message: 'Pay off your current debt first!' };
+  const tier = LOAN_SHARK.loanTiers.find(t => t.amount === amount);
+  if (!tier) return { success: false, message: 'Invalid loan amount.' };
+  const netWorth = getNetWorth(state);
+
+  // Check tier requirements
+  const tierIndex = LOAN_SHARK.loanTiers.indexOf(tier);
+  if (tierIndex === 0 && state.loansRepaid < 1) return { success: false, message: 'You need to repay your first debt to unlock larger loans.' };
+  if (tierIndex === 1 && netWorth < 20000) return { success: false, message: 'Net worth must be above $20K.' };
+  if (tierIndex === 2 && netWorth < 50000) return { success: false, message: 'Net worth must be above $50K.' };
+  if (tierIndex === 3 && netWorth < 100000) return { success: false, message: 'Net worth must be above $100K.' };
+
+  state.cash += tier.amount;
+  state.debt = tier.amount;
+  state.loanTier = tierIndex + 1;
+  state.currentInterestRate = tier.interestRate;
+  return { success: true, message: `Borrowed $${tier.amount.toLocaleString()} at ${Math.round(tier.interestRate * 100)}% daily interest. Don't be late.` };
 }
 
 export function depositBank(state, amount) {
@@ -311,6 +341,48 @@ export function assignDrugsToPlug(state, plugId, drugId, qty) {
   return { success: true, message: `Gave ${qty} ${drugName} to ${plug.name}. They're on the streets.` };
 }
 
+// ---- Auto-Assign: distribute inventory evenly among idle plugs ----
+export function autoAssignPlugs(state) {
+  const idlePlugs = state.plugs.filter(p => p.status === 'idle');
+  if (idlePlugs.length === 0) return { success: false, message: 'No idle crew members.' };
+
+  const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
+  if (drugIds.length === 0) return { success: false, message: 'No drugs in inventory to assign.' };
+
+  let assigned = 0;
+  // Sort drugs by value (highest first) so best product goes out
+  const sortedDrugs = drugIds.sort((a, b) => {
+    const da = DRUGS.find(d => d.id === a);
+    const db = DRUGS.find(d => d.id === b);
+    return ((db?.maxPrice || 0) - (da?.maxPrice || 0));
+  });
+
+  for (const plug of idlePlugs) {
+    // Find next drug with remaining inventory
+    const drugId = sortedDrugs.find(id => (state.inventory[id] || 0) > 0);
+    if (!drugId) break;
+
+    const qty = state.inventory[drugId];
+    // Give equal share (or all if last plug)
+    const remainingPlugs = idlePlugs.length - assigned;
+    const share = Math.max(1, Math.floor(qty / remainingPlugs));
+    const give = Math.min(share, state.inventory[drugId]);
+
+    state.inventory[drugId] -= give;
+    if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+
+    plug.drugId = drugId;
+    plug.drugQty = give;
+    plug.earnings = 0;
+    plug.daysActive = 0;
+    plug.status = 'working';
+    assigned++;
+  }
+
+  if (assigned === 0) return { success: false, message: 'Could not assign any product.' };
+  return { success: true, message: `Auto-assigned product to ${assigned} crew member${assigned > 1 ? 's' : ''}.` };
+}
+
 export function collectFromPlug(state, plugId) {
   const plug = state.plugs.find(p => p.id === plugId);
   if (!plug) return { success: false, message: 'Plug not found.' };
@@ -387,6 +459,99 @@ function processPlugs(state) {
   return messages;
 }
 
+// ---- NPC Dealer Interactions ----
+export function interactDealer(state, dealerId, action) {
+  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  if (!dealerData) return { success: false, message: 'Unknown dealer.' };
+  const rel = state.dealers[dealerId];
+  if (!rel) return { success: false, message: 'Unknown dealer.' };
+
+  if (action === 'approach') {
+    const dialogue = dealerData.dialogues[rel.status] || dealerData.dialogues.neutral;
+    return { success: true, message: dialogue, status: rel.status };
+  }
+  if (action === 'confront') {
+    // Start confrontation — triggers combat with dealer
+    rel.status = 'hostile';
+    state.combat = {
+      encounter: {
+        id: `dealer_${dealerId}`,
+        name: `${dealerData.name}'s Crew`,
+        emoji: dealerData.emoji,
+        enemyHP: 80 + (dealerData.tributeCost / 100),
+        enemyDamage: 25,
+        enemyAccuracy: 0.6,
+        lootCash: { min: dealerData.tributeCost, max: dealerData.tributeCost * 3 },
+        fleeChance: 0.3,
+        bribeCost: 0,
+        description: `${dealerData.name} sends their crew after you!`,
+      },
+      enemyHP: 80 + (dealerData.tributeCost / 100),
+      enemyMaxHP: 80 + (dealerData.tributeCost / 100),
+      playerTurn: true,
+      log: [`${dealerData.name} sends their crew after you!`],
+      resolved: false,
+      result: null,
+    };
+    return { success: true, message: `You confronted ${dealerData.name}! Their crew attacks!`, combat: true };
+  }
+  return { success: false, message: 'Unknown action.' };
+}
+
+export function payTribute(state, dealerId, amount) {
+  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  if (!dealerData) return { success: false, message: 'Unknown dealer.' };
+  const rel = state.dealers[dealerId];
+  const cost = amount || dealerData.tributeCost;
+  if (cost > state.cash) return { success: false, message: 'Not enough cash for tribute.' };
+
+  state.cash -= cost;
+  rel.status = 'allied';
+  rel.lastInteraction = state.day;
+  return { success: true, message: `Paid ${money(cost)} tribute to ${dealerData.name}. You're now allied.` };
+}
+
+export function bulkDeal(state, dealerId, drugId, qty, action) {
+  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  if (!dealerData) return { success: false, message: 'Unknown dealer.' };
+  const rel = state.dealers[dealerId];
+  if (rel.status !== 'allied') return { success: false, message: 'You need to be allied to make bulk deals.' };
+
+  const drug = DRUGS.find(d => d.id === drugId);
+  if (!drug) return { success: false, message: 'Unknown drug.' };
+
+  const basePrice = state.prices[drugId];
+  const discountedPrice = Math.round(basePrice * dealerData.bulkDiscount);
+
+  if (action === 'buy') {
+    const totalCost = discountedPrice * qty;
+    const space = getInventorySpace(state);
+    if (qty > space) return { success: false, message: 'Not enough inventory space!' };
+    if (totalCost > state.cash) return { success: false, message: 'Not enough cash!' };
+    state.cash -= totalCost;
+    state.inventory[drugId] = (state.inventory[drugId] || 0) + qty;
+    state.totalBuys += totalCost;
+    if (drugId === 'fentanyl') {
+      state.fentanylMoved += qty;
+      state.fentanylHeat = clamp(state.fentanylHeat + qty * 8, 0, 100);
+    }
+    return { success: true, message: `Bulk bought ${qty} ${drug.name} from ${dealerData.name} at ${money(discountedPrice)} each (${Math.round((1 - dealerData.bulkDiscount) * 100)}% off!)` };
+  }
+  if (action === 'sell') {
+    const owned = state.inventory[drugId] || 0;
+    if (qty > owned) return { success: false, message: "You don't have that much!" };
+    const totalRevenue = discountedPrice * qty;
+    state.cash += totalRevenue;
+    state.inventory[drugId] -= qty;
+    if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
+    state.totalSells += totalRevenue;
+    return { success: true, message: `Bulk sold ${qty} ${drug.name} to ${dealerData.name} for ${money(totalRevenue)}` };
+  }
+  return { success: false, message: 'Unknown action.' };
+}
+
+function money(n) { return '$' + Math.round(n).toLocaleString(); }
+
 // ---- Travel ----
 export function travel(state, locationId) {
   const newLocation = LOCATIONS.find(l => l.id === locationId);
@@ -419,7 +584,7 @@ export function travel(state, locationId) {
 
   // Debt interest
   if (state.debt > 0) {
-    state.debt = Math.round(state.debt * (1 + LOAN_SHARK.interestRate));
+    state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
   }
 
   // Property income
@@ -476,7 +641,7 @@ export function stayNight(state) {
 
   // Debt interest
   if (state.debt > 0) {
-    state.debt = Math.round(state.debt * (1 + LOAN_SHARK.interestRate));
+    state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
   }
 
   // Property income

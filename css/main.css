@@ -114,7 +114,8 @@ body {
   font-family: var(--font);
   font-size: 0.95rem;
   font-weight: 600;
-  padding: 0.5rem 1.25rem;
+  padding: 0.6rem 1.25rem;
+  min-height: 44px;
   border: 1px solid var(--border);
   background: var(--bg-card);
   color: var(--text);
@@ -122,6 +123,9 @@ body {
   border-radius: var(--radius);
   transition: all 0.15s ease;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .btn:hover { background: var(--bg-raised); border-color: var(--accent); }
 .btn:active { transform: scale(0.98); }
@@ -136,15 +140,17 @@ body {
 .btn-warning { border-color: var(--yellow); color: var(--yellow); }
 .btn-warning:hover { background: rgba(255,214,10,0.1); }
 
-.btn-small { font-size: 0.85rem; padding: 4px 10px; }
+.btn-small { font-size: 0.85rem; padding: 6px 12px; min-height: 36px; }
 .btn-full { width: 100%; }
 
 /* Quantity +/- buttons */
 .qty-btn {
   font-size: 1.1rem !important;
   font-weight: 700;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0 !important;
   display: inline-flex;
   align-items: center;
@@ -211,7 +217,7 @@ body {
 
 .game-nav {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--border);
   margin-bottom: var(--space-lg);
@@ -221,7 +227,8 @@ body {
 .nav-btn {
   font-family: var(--font);
   font-size: 0.9rem;
-  padding: 6px 16px;
+  padding: 8px 16px;
+  min-height: 44px;
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -229,6 +236,8 @@ body {
   border-radius: var(--radius);
   transition: all 0.15s;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
 }
 .nav-btn:hover, .nav-btn.active {
   border-color: var(--accent);
@@ -281,14 +290,15 @@ body {
 .price-down { color: var(--red); }
 .price-stable { color: var(--text-secondary); }
 
-.drug-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.drug-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 .qty-input {
   font-family: var(--font-mono);
   font-size: 0.9rem;
   width: 56px;
-  height: 32px;
-  padding: 2px 4px;
+  height: 44px;
+  min-height: 44px;
+  padding: 4px 6px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   color: var(--text);
@@ -670,10 +680,10 @@ body {
   .hud-grid { grid-template-columns: repeat(3, 1fr); }
   .location-grid { grid-template-columns: 1fr; }
   .drug-actions { flex-wrap: wrap; }
-  .qty-btn { width: 28px; height: 28px; }
-  .qty-input { width: 44px; height: 28px; font-size: 0.8rem; }
+  .qty-btn { width: 40px; height: 40px; min-height: 40px; min-width: 40px; }
+  .qty-input { width: 48px; height: 40px; min-height: 40px; font-size: 0.8rem; }
   .market-table { font-size: 0.85rem; }
-  .nav-btn { font-size: 0.8rem; padding: 4px 10px; }
+  .nav-btn { font-size: 0.8rem; padding: 6px 12px; min-height: 40px; }
 }
 
 @media (max-width: 380px) {

@@ -1,0 +1,54 @@
+module.exports = function (eleventyConfig) {
+  // Passthrough copy — game assets served as-is
+  eleventyConfig.addPassthroughCopy('js');
+  eleventyConfig.addPassthroughCopy('css');
+  eleventyConfig.addPassthroughCopy('assets');
+  eleventyConfig.addPassthroughCopy({ 'node_modules/animejs': 'node_modules/animejs' });
+  eleventyConfig.addPassthroughCopy({ 'src/_data/i18n': 'src/_data/i18n' });
+
+  // Date filter for sitemap
+  eleventyConfig.addFilter('date', function (value, format) {
+    const d = value ? new Date(value) : new Date();
+    if (format === 'Y-MM-DD') {
+      return d.toISOString().split('T')[0];
+    }
+    if (format === 'Y') {
+      return d.getFullYear().toString();
+    }
+    return d.toISOString();
+  });
+
+  // i18n filter for templates
+  eleventyConfig.addFilter('i18n', function (key) {
+    const lang = this.ctx?.lang || 'en';
+    try {
+      const strings = require(`./src/_data/i18n/${lang}.json`);
+      return strings[key] || key;
+    } catch {
+      return key;
+    }
+  });
+
+  // Shortcode for i18n
+  eleventyConfig.addShortcode('t', function (key) {
+    const lang = this.ctx?.lang || 'en';
+    try {
+      const strings = require(`./src/_data/i18n/${lang}.json`);
+      return strings[key] || key;
+    } catch {
+      return key;
+    }
+  });
+
+  return {
+    dir: {
+      input: 'src',
+      output: '_site',
+      includes: '_includes',
+      data: '_data',
+    },
+    templateFormats: ['njk', 'md', 'html'],
+    htmlTemplateEngine: 'njk',
+    markdownTemplateEngine: 'njk',
+  };
+};

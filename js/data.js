@@ -640,6 +640,130 @@ export const GOVERNMENT_STRIKE_EVENTS = [
   },
 ];
 
+// ---- NPC DEALERS (Major dealers at specific locations) ----
+export const NPC_DEALERS = [
+  {
+    id: 'escobar',
+    name: 'Don Pablo',
+    emoji: '🧔',
+    location: 'medellin',
+    specialDrug: 'cocaine',
+    personality: 'Ruthless but honorable. Respects loyalty.',
+    tributeCost: 5000,
+    bulkDiscount: 0.7,
+    dialogues: {
+      neutral: '"You want to do business in my city? Show respect first."',
+      allied: '"Mi amigo! The best product, the best prices. For you."',
+      hostile: '"You dare show your face here? My men are watching."',
+    },
+  },
+  {
+    id: 'ghost',
+    name: 'The Ghost',
+    emoji: '👻',
+    location: 'nyc',
+    specialDrug: 'heroin',
+    personality: 'Nobody knows his real face. Operates through layers.',
+    tributeCost: 8000,
+    bulkDiscount: 0.75,
+    dialogues: {
+      neutral: '"I don\'t know you. That can change — for a price."',
+      allied: '"You\'re connected now. I got weight whenever you need it."',
+      hostile: '"You\'re a ghost to me now. And ghosts don\'t last long."',
+    },
+  },
+  {
+    id: 'dragon',
+    name: 'Golden Dragon',
+    emoji: '🐉',
+    location: 'bangkok',
+    specialDrug: 'meth',
+    personality: 'Calculating. Everything is a transaction.',
+    tributeCost: 6000,
+    bulkDiscount: 0.65,
+    dialogues: {
+      neutral: '"Southeast Asia runs through me. Remember that."',
+      allied: '"Our arrangement benefits us both. I have a shipment."',
+      hostile: '"You have made a powerful enemy. Leave my territory."',
+    },
+  },
+  {
+    id: 'dutchess',
+    name: 'The Dutchess',
+    emoji: '👑',
+    location: 'amsterdam',
+    specialDrug: 'ecstasy',
+    personality: 'Elegant, runs the party scene. Connections across Europe.',
+    tributeCost: 4000,
+    bulkDiscount: 0.7,
+    dialogues: {
+      neutral: '"Darling, everyone needs a friend in Amsterdam."',
+      allied: '"I\'ve got a special batch for you. Pure, uncut, divine."',
+      hostile: '"You\'re not welcome in my clubs anymore, sweetheart."',
+    },
+  },
+  {
+    id: 'warlord',
+    name: 'Commander Karim',
+    emoji: '⚔️',
+    location: 'kabul',
+    specialDrug: 'heroin',
+    personality: 'Military tactician. Controls the poppy fields.',
+    tributeCost: 10000,
+    bulkDiscount: 0.5,
+    dialogues: {
+      neutral: '"You want opium? Everyone wants opium. What makes you special?"',
+      allied: '"You have proven yourself. The fields are open to you."',
+      hostile: '"My fighters will find you. There is nowhere to hide."',
+    },
+  },
+  {
+    id: 'el_diablo',
+    name: 'El Diablo',
+    emoji: '😈',
+    location: 'sinaloa',
+    specialDrug: 'fentanyl',
+    personality: 'Fearless. Controls the fentanyl pipeline into the US.',
+    tributeCost: 15000,
+    bulkDiscount: 0.55,
+    dialogues: {
+      neutral: '"Sinaloa doesn\'t negotiate. You pay, or you pay differently."',
+      allied: '"Hermano. I can get you anything. Anything."',
+      hostile: '"You know what we do to traitors in Sinaloa?"',
+    },
+  },
+  {
+    id: 'professor',
+    name: 'The Professor',
+    emoji: '🧪',
+    location: 'portland',
+    specialDrug: 'dmt',
+    personality: 'Ex-chemist. Runs a quiet but sophisticated operation.',
+    tributeCost: 3000,
+    bulkDiscount: 0.75,
+    dialogues: {
+      neutral: '"I prefer to keep things... academic. What do you need?"',
+      allied: '"I\'ve synthesized a new batch. Extraordinary purity."',
+      hostile: '"I\'ve already erased our connection. You don\'t exist to me."',
+    },
+  },
+  {
+    id: 'frenchman',
+    name: 'Le Patron',
+    emoji: '🎩',
+    location: 'marseille',
+    specialDrug: 'cocaine',
+    personality: 'Old school. The French Connection lives through him.',
+    tributeCost: 7000,
+    bulkDiscount: 0.7,
+    dialogues: {
+      neutral: '"Marseille has a long history. I am part of that history."',
+      allied: '"Mon ami, I have a shipment coming through the port."',
+      hostile: '"The Mediterranean is vast. People disappear."',
+    },
+  },
+];
+
 export const LOAN_SHARK = {
   initialDebt: 5500,
   interestRate: 0.10,
@@ -651,6 +775,12 @@ export const LOAN_SHARK = {
     violent: 'The loan shark\'s enforcers beat you down! PAY YOUR DEBT!',
     paid: 'Debt fully paid! The loan shark tips his hat. You\'re free.',
   },
+  loanTiers: [
+    { amount: 10000, interestRate: 0.12, label: '$10K', requirement: 'Repay first debt' },
+    { amount: 25000, interestRate: 0.15, label: '$25K', requirement: 'Net worth > $20K' },
+    { amount: 50000, interestRate: 0.20, label: '$50K', requirement: 'Net worth > $50K' },
+    { amount: 100000, interestRate: 0.25, label: '$100K', requirement: 'Net worth > $100K' },
+  ],
 };
 
 export const GAME_CONFIG = {
