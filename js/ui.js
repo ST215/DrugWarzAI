@@ -148,6 +148,14 @@ export function renderGameNav(navEl, activeTab, handlers) {
 
 // ---- Market Tab ----
 export function renderMarket(container, state, handlers) {
+  // Build message log from eventsLog (most recent first, last 8)
+  const recentLogs = (state.eventsLog || []).slice(-8).reverse();
+  let logHtml = '';
+  if (recentLogs.length > 0) {
+    const items = recentLogs.map(e => `<div class="msg-log-item"><span class="msg-log-day">Day ${e.day}</span> ${e.event}${e.cashLost ? ` — lost $${e.cashLost.toLocaleString()}` : ''}${e.healthLost ? ` — ${e.healthLost} HP` : ''}</div>`).join('');
+    logHtml = `<div class="msg-log">${items}</div>`;
+  }
+
   let rows = '';
   for (const drug of DRUGS) {
     const price = state.prices[drug.id];
@@ -184,23 +192,32 @@ export function renderMarket(container, state, handlers) {
             <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
             <button class="btn btn-small btn-danger" data-action="sell" data-drug="${drug.id}" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
-            <button class="btn btn-small btn-max" data-action="buymax" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''} title="Buy the maximum amount you can afford and carry">MAX</button>
+            <button class="btn btn-small btn-max" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''} title="Sets quantity to the max you can afford and carry">MAX</button>
           </div>
         </td>
       </tr>`;
   }
 
   container.innerHTML = `
+    ${logHtml}
+    <div class="market-bar">
+      <div class="inventory-stats">
+        Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}
+      </div>
+      <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay the Night</button>
+    </div>
     <table class="market-table">
       <thead><tr><th>Drug</th><th>Price</th><th>Trend</th><th>Owned</th><th>Trade</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="inventory-stats" style="margin-top:0.75rem;">
-      Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}
-    </div>
   `;
 
-  // Event delegation
+  // Stay the night button
+  container.querySelector('#btn-stay-night').addEventListener('click', () => {
+    if (handlers.onStayNight) handlers.onStayNight();
+  });
+
+  // Event delegation for market table
   container.querySelector('.market-table').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -216,14 +233,16 @@ export function renderMarket(container, state, handlers) {
       qtyInput.value = Math.max(parseInt(qtyInput.value || 2) - 1, 1);
       return;
     }
+    if (action === 'setmax') {
+      // Just fill the input with the max buyable amount — don't buy
+      const price = state.prices[drugId];
+      const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
+      qtyInput.value = Math.max(maxQty, 1);
+      return;
+    }
 
     let qty = parseInt(qtyInput?.value) || 1;
-    if (action === 'buymax') {
-      const price = state.prices[drugId];
-      qty = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
-      if (qty <= 0) return;
-      handlers.onBuy(drugId, qty);
-    } else if (action === 'buy') {
+    if (action === 'buy') {
       handlers.onBuy(drugId, qty);
     } else if (action === 'sell') {
       handlers.onSell(drugId, qty);

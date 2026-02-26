@@ -460,6 +460,57 @@ export function travel(state, locationId) {
   return { success: true, events };
 }
 
+// ---- Stay the Night (same city, advance day) ----
+export function stayNight(state) {
+  state.day += 1;
+
+  // Price history
+  for (const drug of DRUGS) {
+    if (!state.priceHistory[drug.id]) state.priceHistory[drug.id] = [];
+    state.priceHistory[drug.id].push(state.prices[drug.id]);
+    if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
+  }
+
+  // Regenerate prices (same location, new day)
+  state.prices = generatePrices(state.location);
+
+  // Debt interest
+  if (state.debt > 0) {
+    state.debt = Math.round(state.debt * (1 + LOAN_SHARK.interestRate));
+  }
+
+  // Property income
+  const dailyIncome = getDailyPropertyIncome(state);
+  if (dailyIncome > 0) {
+    state.cash += dailyIncome;
+    state.totalPropertyIncome += dailyIncome;
+  }
+
+  // Heat decay
+  state.fentanylHeat = clamp(state.fentanylHeat - 3, 0, 100);
+
+  // Process plugs
+  const plugEvents = processPlugs(state);
+
+  // Random events (but no combat when staying put — you're laying low)
+  const events = [...plugEvents, ...processEvents(state)];
+
+  // Game over checks
+  if (state.mode === 'classic' && state.day > state.maxDays) {
+    state.gameOver = true;
+    state.gameOverReason = "Time's up! 30 days are over.";
+    state.score = calculateScore(state);
+  }
+  if (state.health <= 0) {
+    state.gameOver = true;
+    state.gameOverReason = 'You died on the streets.';
+    state.score = calculateScore(state);
+  }
+
+  state.highestCash = Math.max(state.highestCash, state.cash);
+  return { success: true, events };
+}
+
 // ---- Combat ----
 function checkCombatEncounter(state) {
   const loc = state.location;

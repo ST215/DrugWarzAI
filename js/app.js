@@ -3,7 +3,7 @@
 // ============================================
 
 import {
-  createGameState, buyDrug, sellDrug, travel, payDebt, depositBank, withdrawBank,
+  createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
   buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
 } from './game.js';
@@ -132,7 +132,7 @@ function renderGame() {
 
 function renderTab() {
   const handlers = {
-    onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel,
+    onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel, onStayNight: handleStayNight,
     onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
     onBuyWeapon: handleBuyWeapon, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
     onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
@@ -171,6 +171,7 @@ function handleBuy(drugId, qty) {
   if (result.success) {
     playBuy();
     showToast(toastContainer, result.message, 'success');
+    state.eventsLog.push({ day: state.day, event: result.message });
     const row = gameContent.querySelector(`tr[data-drug="${drugId}"]`);
     if (row) flashElement(row, 'rgba(52,199,89,0.15)');
   } else {
@@ -185,6 +186,7 @@ function handleSell(drugId, qty) {
   if (result.success) {
     playSell();
     showToast(toastContainer, result.message, 'success');
+    state.eventsLog.push({ day: state.day, event: result.message });
     const cashEl = document.getElementById('hud-cash');
     if (cashEl) pulse(cashEl);
   } else {
@@ -192,6 +194,22 @@ function handleSell(drugId, qty) {
     showToast(toastContainer, result.message, 'error');
   }
   renderGame();
+}
+
+// ---- Stay the Night ----
+function handleStayNight() {
+  const result = stayNight(state);
+  if (!result.success) return;
+
+  if (result.events.length > 0) eventQueue.push(...result.events);
+
+  state.eventsLog.push({ day: state.day, event: `Stayed the night in ${state.location.name}.` });
+  activeTab = 'market';
+  renderGame();
+  showToast(toastContainer, `Stayed the night in ${state.location.name}. Day ${state.day}.`, 'info');
+
+  if (eventQueue.length > 0) processEventQueue();
+  if (state.gameOver && eventQueue.length === 0) goToGameOver();
 }
 
 // ---- Travel ----
@@ -210,6 +228,7 @@ function handleTravel(locationId) {
 
   if (otherEvents.length > 0) eventQueue.push(...otherEvents);
 
+  state.eventsLog.push({ day: state.day, event: `Traveled to ${state.location.name}.` });
   activeTab = 'market';
   renderGame();
   showToast(toastContainer, `Arrived in ${state.location.name}. Day ${state.day}.`, 'info');
