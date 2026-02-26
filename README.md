@@ -1,68 +1,196 @@
-# Drug Warz
+<p align="center">
+  <a href="https://drugwarz.pages.dev">
+    <img src="assets/og-image.jpg" alt="Drug Warz AI" width="720">
+  </a>
+</p>
 
-A modern browser-based reimagining of the classic Drug Wars game. Built with zero frameworks — just vanilla JavaScript, anime.js for animations, and pure CSS.
+<h1 align="center">Drug Warz AI</h1>
 
-## Play
+<p align="center">
+  <strong>Buy Low. Sell High. Survive.</strong><br>
+  A modern browser reimagining of the classic <a href="https://drugwarz.pages.dev/history/">Drug Wars</a> game.<br>
+  Zero frameworks. Pure JavaScript. No installs.
+</p>
 
-Open `index.html` in a browser via a local server:
+<p align="center">
+  <a href="https://drugwarz.pages.dev"><img src="https://img.shields.io/badge/Play%20Now-drugwarz.pages.dev-4a9eff?style=for-the-badge" alt="Play Now"></a>
+</p>
 
-```bash
-npx serve .
-```
+<p align="center">
+  <img src="https://img.shields.io/badge/JavaScript-ES2024+-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">
+  <img src="https://img.shields.io/badge/CSS3-Custom%20Properties-1572B6?logo=css3&logoColor=fff" alt="CSS3">
+  <img src="https://img.shields.io/badge/11ty-v3.1-222?logo=eleventy&logoColor=fff" alt="Eleventy">
+  <img src="https://img.shields.io/badge/anime.js-v4.3-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">
+  <img src="https://img.shields.io/badge/Cloudflare%20Pages-Deployed-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">
+  <img src="https://img.shields.io/badge/GoatCounter-Analytics-9954ed?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiM5OTU0ZWQiLz48L3N2Zz4=&logoColor=fff" alt="GoatCounter">
+  <img src="https://img.shields.io/github/license/ST215/DrugWarzAI" alt="License">
+</p>
 
-Then visit `http://localhost:3000`.
+---
 
-## Game Modes
+## About
 
-- **Classic** — 30 days to make your fortune. Pay off your debt, stack cash, and survive.
-- **Endless** — No time limit. Build your empire and climb the leaderboard.
+Drug Warz AI is a free, open-source browser game inspired by the 1984 DOS classic *Drug Wars* by John E. Dell. Trade drugs across 19 cities spanning the US, Latin America, Europe, and Asia. Hire underlings, negotiate with NPC dealers, fight cartels, claim territories, and build your empire — all from your browser with no downloads, accounts, or installs.
+
+The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: vanilla JS modules, one animation library, and pure CSS.
+
+**[Play it live at drugwarz.pages.dev](https://drugwarz.pages.dev)**
+
+---
 
 ## Features
 
-- **19 locations** across the US, Latin America, Europe, the Middle East, and Southeast Asia
-- **12 drugs** from weed to fentanyl, each with unique price ranges and risk levels
-- **Combat system** — encounters with police, gangs, cartels, and military. Fight, run, or bribe.
-- **Weapons** — from switchblades to RPGs
-- **Properties** — buy stash houses, trap houses, warehouses, and mansions for storage and passive income
-- **Plug system** — hire underlings to sell drugs for you. They earn cash but might get busted or run off.
-- **Federal heat** — moving fentanyl builds heat. Outside the US, this triggers military strikes.
-- **Loan shark** — 10% daily interest. Pay it off or get beaten.
-- **Bank** — stash your cash safely
-- **Persistent saves** and high scores via LocalStorage
-- **Responsive** — works on all viewports from mobile to ultrawide
-- **Sound effects** — procedurally generated via Web Audio API
+| | Feature | Description |
+|---|---|---|
+| :earth_africa: | **19 Cities** | Trade across NYC, Miami, Medellín, Bangkok, Amsterdam, Lagos, and more |
+| :pill: | **12 Drugs** | From weed to fentanyl — each with unique price ranges, purity levels, and risk |
+| :chart_with_upwards_trend: | **Bloomberg Market Terminal** | Real-time price tickers, sparkline charts, session high/low, and P&L tracking |
+| :test_tube: | **Purity System** | Drug purity varies by city (source vs consumer). Purity directly affects your sell price |
+| :handshake: | **NPC Dealers** | 8 named dealers with personalities. Ally, betray, or defeat them for territory control |
+| :world_map: | **Territory System** | Defeat dealers in combat to claim cities with permanent 10% buy discounts |
+| :moneybag: | **Wealth Events** | "Mo Money Mo Problems" — the richer you get, the more heat you attract |
+| :crossed_swords: | **Combat** | Fight police, gangs, cartels, and military. Choose to attack, defend, flee, or bribe |
+| :gun: | **Weapons & Armor** | Switchblades to RPGs. Gear up at the shop |
+| :house: | **Properties** | Stash houses, trap houses, warehouses, and mansions for storage and passive income |
+| :busts_in_silhouette: | **Crew System** | Hire street runners, corner dealers, and lieutenants to sell for you |
+| :detective: | **Hunt Mechanic** | Track down plugs who fled with your cash (55% success rate) |
+| :bank: | **Banking & Loans** | Deposit cash safely. Borrow from the loan shark — 10% daily interest |
+| :bar_chart: | **Stats Tab** | Net worth chart, trading analytics, combat record, and full event log |
+| :globe_with_meridians: | **5 Languages** | English, Deutsch, Español, Português, Français |
+| :loud_sound: | **Procedural Audio** | Sound effects generated at runtime via Web Audio API — zero audio files |
+| :iphone: | **Fully Responsive** | Works on mobile, tablet, and desktop |
+| :floppy_disk: | **Persistent Saves** | Auto-save to LocalStorage with high score leaderboard |
+
+---
 
 ## Tech Stack
 
-| Tech | Usage |
-|------|-------|
-| Vanilla JavaScript (ES Modules) | Game engine, UI rendering, state management |
-| anime.js v4 | Screen transitions, UI animations, effects |
-| CSS3 Custom Properties | Theming, responsive layout, animations |
-| Canvas API | Background particle effects |
-| Web Audio API | Procedural sound effects (no audio files) |
-| LocalStorage API | Save games and high scores |
+This project is built with an intentionally minimal dependency footprint. No React, no Tailwind, no bundler — just the browser platform and two dependencies.
+
+### Core
+
+| Technology | Role | Details |
+|---|---|---|
+| [<img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">](https://developer.mozilla.org/en-US/docs/Web/JavaScript) | **Game Engine** | Vanilla ES2024+ modules. All game logic, state management, UI rendering, and event handling. Zero framework overhead. |
+| [<img src="https://img.shields.io/badge/CSS3-1572B6?logo=css3&logoColor=fff" alt="CSS3">](https://developer.mozilla.org/en-US/docs/Web/CSS) | **Styling & Theming** | Pure CSS with custom properties for dark theme, flexbox/grid layouts, keyframe animations, and responsive design. No CSS framework. |
+| [<img src="https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=fff" alt="HTML5">](https://developer.mozilla.org/en-US/docs/Web/HTML) | **Structure** | Semantic HTML5 with Nunjucks templating via 11ty. |
+
+### Dependencies
+
+| Technology | Role | Details |
+|---|---|---|
+| [<img src="https://img.shields.io/badge/anime.js_v4-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">](https://animejs.com/) | **Animations** | Screen transitions, staggered UI entrances, ticker flashes, counter animations, and travel modal effects. The only runtime dependency. |
+| [<img src="https://img.shields.io/badge/Eleventy_v3-222?logo=eleventy&logoColor=fff" alt="Eleventy">](https://www.11ty.dev/) | **Static Site Generator** | Builds the landing page, history page, and all i18n localized variants from Nunjucks templates. Dev dependency only — not shipped to the browser. |
+
+### Browser APIs
+
+| API | Role |
+|---|---|
+| [Canvas API](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API) | Background particle effects (`ParticleBackground` class) |
+| [Web Audio API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API) | Procedurally generated buy/sell/travel/alert sound effects — no audio files |
+| [LocalStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) | Persistent game saves, high scores, and settings |
+
+### Infrastructure & Services
+
+| Service | Role | Details |
+|---|---|---|
+| [<img src="https://img.shields.io/badge/Cloudflare_Pages-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">](https://pages.cloudflare.com/) | **Hosting & CDN** | Global edge deployment. Builds from `_site/` directory. Zero-config, free tier. |
+| [<img src="https://img.shields.io/badge/GoatCounter-9954ed?logoColor=fff" alt="GoatCounter">](https://www.goatcounter.com/) | **Analytics** | Privacy-friendly, open-source web analytics. No cookies, GDPR-compliant. Powers the "players served" counter on the homepage. |
+| [<img src="https://img.shields.io/badge/GitHub-181717?logo=github&logoColor=fff" alt="GitHub">](https://github.com/ST215/DrugWarzAI) | **Source Control** | Repository hosting and collaboration. |
+
+### Templating & i18n
+
+| Technology | Role |
+|---|---|
+| [Nunjucks](https://mozilla.github.io/nunjucks/) | HTML templating engine (via 11ty). Layouts, partials, and localized page generation. |
+| Custom i18n system | 5-language support with JSON translation files and 11ty pagination for localized routes (`/de/`, `/es/`, `/pt/`, `/fr/`). |
+
+---
 
 ## Project Structure
 
 ```
-├── index.html          # Entry point
-├── css/
-│   └── main.css        # All styles
+DrugWarzAI/
 ├── js/
-│   ├── app.js          # Main application, routing, event wiring
-│   ├── game.js         # Game engine (state, buy/sell, travel, combat, plugs)
-│   ├── ui.js           # UI rendering (all screens and components)
-│   ├── data.js         # Game data (drugs, locations, weapons, properties, etc.)
-│   └── animations.js   # anime.js integration, particles, sound effects
+│   ├── app.js              # Main application — routing, event wiring, screen management
+│   ├── game.js             # Game engine — state, buy/sell, travel, combat, plugs, events
+│   ├── ui.js               # UI rendering — all screens, tabs, overlays, and charts
+│   ├── data.js             # Game data — drugs, locations, weapons, dealers, events, help
+│   ├── animations.js       # anime.js integration, particles, procedural audio
+│   └── i18n.js             # Internationalization helper
+├── css/
+│   └── main.css            # All styles — dark theme, responsive, component classes
+├── src/
+│   ├── index.njk           # Landing page template
+│   ├── game/index.njk      # Game page (standalone, no base layout)
+│   ├── localized-game.njk  # i18n game page generator (11ty pagination)
+│   ├── _includes/
+│   │   └── base.njk        # Base HTML layout
+│   └── _data/
+│       ├── site.cjs         # Site metadata
+│       ├── languages.cjs    # Language configuration
+│       └── i18n/            # Translation JSON files (en, de, es, pt, fr)
+├── assets/
+│   ├── og-image.jpg         # Social sharing / hero image
+│   ├── favicon.ico          # Favicon
+│   └── icon-*.png           # PWA icons
+├── eleventy.config.cjs      # 11ty configuration
 ├── package.json
-└── README.md
+└── _site/                   # Build output (deploy target)
 ```
+
+---
+
+## Run Locally
+
+```bash
+# Clone
+git clone https://github.com/ST215/DrugWarzAI.git
+cd DrugWarzAI
+
+# Install dependencies
+npm install
+
+# Development server with hot reload
+npm run dev
+
+# Production build
+npm run build
+```
+
+The dev server runs at `http://localhost:8080`. The production build outputs to `_site/`.
+
+---
+
+## Game Modes
+
+- **Classic** — 30 days to make your fortune. Pay off your $5,500 debt, stack cash, and survive.
+- **Endless** — No time limit. Build your empire and climb the high score leaderboard.
+
+---
+
+## Acknowledgments
+
+This project stands on the shoulders of incredible open-source work:
+
+- **[Drug Wars (1984)](https://en.wikipedia.org/wiki/Drug_Wars_(video_game))** by John E. Dell — the DOS classic that started it all
+- **[anime.js](https://animejs.com/)** by [Julian Garnier](https://github.com/juliangarnier) — lightweight and powerful animation engine
+- **[Eleventy](https://www.11ty.dev/)** by [Zach Leatherman](https://github.com/zachleat) — the simplest static site generator
+- **[Nunjucks](https://mozilla.github.io/nunjucks/)** by Mozilla — powerful templating for JavaScript
+- **[Cloudflare Pages](https://pages.cloudflare.com/)** — fast, free global edge hosting
+- **[GoatCounter](https://www.goatcounter.com/)** by [Martin Tournoij](https://github.com/arp242) — open-source, privacy-friendly analytics
+- **[Shields.io](https://shields.io/)** — badges for open-source projects
+
+---
 
 ## License
 
-MIT
+ISC
 
-## Contributing
+---
 
-Open source. PRs welcome.
+<p align="center">
+  <a href="https://drugwarz.pages.dev">
+    <img src="https://img.shields.io/badge/Play%20Drug%20Warz-4a9eff?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHRleHQgeT0iMTgiIGZvbnQtc2l6ZT0iMTgiPvCfjrI8L3RleHQ+PC9zdmc+&logoColor=fff" alt="Play Drug Warz">
+  </a>
+</p>
