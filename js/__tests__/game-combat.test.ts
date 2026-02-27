@@ -1,0 +1,207 @@
+import { vi, describe, it, expect, afterEach } from 'vitest';
+import { combatAction } from '../../js/game.js';
+import { createTestState } from './helpers/state-factory.js';
+import { mockRandomFixed, mockRandomSequence } from './helpers/mock-random.js';
+
+// WEAPONS[0] is fists: { damage: 5, accuracy: 0.6 }
+
+/** Helper to build a combat-ready state with sensible defaults. */
+function combatState(overrides: Record<string, any> = {}) {
+  return createTestState({
+    combat: {
+      encounter: {
+        id: 'test',
+        name: 'Test Enemy',
+        emoji: '\u{1F47B}',
+        enemyHP: 50,
+        enemyDamage: 20,
+        enemyAccuracy: 0.5,
+        lootCash: { min: 100, max: 500 },
+        fleeChance: 0.5,
+        bribeCost: 0.15,
+        description: 'Test',
+      },
+      enemyHP: 50,
+      enemyMaxHP: 50,
+      playerTurn: true,
+      log: ['Test encounter!'],
+      resolved: false,
+      result: null,
+    },
+    ...overrides,
+  });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+// ─── fight ─────────────────────────────────────────────────────────
+
+describe('combatAction — fight', () => {
+  it('returns null when there is no combat state', () => {
+    const state = createTestState(); // combat: null
+    const result = combatAction(state, 'fight');
+    expect(result).toBeNull();
+  });
+
+  it('returns null when combat is already resolved', () => {
+    const state = combatState();
+    state.combat.resolved = true;
+    const result = combatAction(state, 'fight');
+    expect(result).toBeNull();
+  });
+
+  it('player hits when random < weapon accuracy', () => {
+    const state = combatState();
+    // Sequence: 0.1 (hit check < 0.6), 0.5 (rand(-5,5) → floor(0.5*11)-5 = 0),
+    //           0.9 (enemy miss >= 0.5)
+    mockRandomSequence([0.1, 0.5, 0.9]);
+    const result = combatAction(state, 'fight');
+    // damage = 5 + 0 = 5, so enemyHP should be 50 - 5 = 45
+    expect(result).not.toBeNull();
+    expect(result!.log.some((l: string) => l.includes('hit'))).toBe(true);
+    // Enemy missed, so health unchanged
+    expect(state.health).toBe(100);
+  });
+
+  it('player misses when random >= weapon accuracy', () => {
+    const state = combatState();
+    // 0.99 >= 0.6 → miss; then 0.9 >= 0.5 → enemy also misses
+    mockRandomSequence([0.99, 0.9]);
+    const result = combatAction(state, 'fight');
+    expect(result!.log.some((l: string) => l.includes('missed'))).toBe(true);
+    // Enemy HP unchanged because player missed
+    expect(state.combat).not.toBeNull();
+  });
+
+  it('enemy dies → result win, loot added, kills incremented, combat cleared', () => {
+    // Set enemyHP very low so one fist hit kills
+    const state = combatState();
+    state.combat.enemyHP = 1;
+    const startCash = state.cash;
+    // 0.1 (hit), 0.5 (rand(-5,5)→0 → dmg=5), 0.5 (rand(100,500) → floor(0.5*401)+100 = 300)
+    mockRandomSequence([0.1, 0.5, 0.5]);
+    const result = combatAction(state, 'fight');
+    expect(result!.result).toBe('win');
+    expect(state.kills).toBe(1);
+    expect(state.combat).toBeNull();
+    expect(state.cash).toBe(startCash + 300);
+  });
+
+  it('enemy hits player and reduces health', () => {
+    const state = combatState();
+    // 0.99 (player misses), 0.1 (enemy hits < 0.5), 0.5 (rand(-3,3)→0 → dmg=20)
+    mockRandomSequence([0.99, 0.1, 0.5]);
+    combatAction(state, 'fight');
+    // dmg = 20 + 0 = 20, health = 100 - 20 = 80
+    expect(state.health).toBe(80);
+  });
+
+  it('armor absorbs damage before health is reduced', () => {
+    const state = combatState({ armor: 10 });
+    // 0.99 (player misses), 0.1 (enemy hits), 0.5 (rand(-3,3)→0 → dmg=20)
+    mockRandomSequence([0.99, 0.1, 0.5]);
+    combatAction(state, 'fight');
+    // dmg=20, armor absorbs 10, remaining 10 to health
+    expect(state.armor).toBe(0);
+    expect(state.health).toBe(90);
+  });
+
+  it('player dies → gameOver true, result continue', () => {
+    const state = combatState({ health: 15, armor: 0 });
+    // 0.99 (player misses), 0.1 (enemy hits), 0.5 (rand(-3,3)→0 → dmg=20)
+    mockRandomSequence([0.99, 0.1, 0.5]);
+    const result = combatAction(state, 'fight');
+    expect(result!.result).toBe('continue');
+    expect(state.gameOver).toBe(true);
+    expect(state.health).toBe(0);
+  });
+});
+
+// ─── run ───────────────────────────────────────────────────────────
+
+describe('combatAction — run', () => {
+  it('successfully flees when random < fleeChance', () => {
+    const state = combatState();
+    // 0.1 < 0.5 fleeChance → success
+    mockRandomFixed(0.1);
+    const result = combatAction(state, 'run');
+    expect(result!.result).toBe('fled');
+    expect(state.combat).toBeNull();
+  });
+
+  it('successful flee clears combat state', () => {
+    const state = combatState();
+    mockRandomFixed(0.1);
+    combatAction(state, 'run');
+    expect(state.combat).toBeNull();
+  });
+
+  it('failed flee gives enemy a free hit', () => {
+    const state = combatState();
+    // 0.9 (fail flee >= 0.5), 0.1 (enemy hits < 0.5), 0.5 (rand(-3,3)→0 → dmg=20)
+    mockRandomSequence([0.9, 0.1, 0.5]);
+    const result = combatAction(state, 'run');
+    expect(result!.result).toBe('continue');
+    // dmg = 20, health = 100 - 20 = 80
+    expect(state.health).toBe(80);
+    // combat should still be active
+    expect(state.combat).not.toBeNull();
+  });
+});
+
+// ─── bribe ─────────────────────────────────────────────────────────
+
+describe('combatAction — bribe', () => {
+  it('succeeds: deducts cash and clears combat', () => {
+    const state = combatState({ cash: 10000 });
+    const result = combatAction(state, 'bribe');
+    // cost = round(10000 * 0.15) = 1500
+    expect(result!.result).toBe('bribed');
+    expect(state.cash).toBe(8500);
+    expect(state.combat).toBeNull();
+  });
+
+  it('fails when bribeCost is 0 (enemy cannot be bribed)', () => {
+    const state = combatState();
+    state.combat.encounter.bribeCost = 0;
+    const result = combatAction(state, 'bribe');
+    expect(result!.result).toBe('continue');
+    expect(result!.log.some((l: string) => l.includes("can't be bribed"))).toBe(true);
+    expect(state.combat).not.toBeNull();
+  });
+
+  it('fails when player has insufficient cash', () => {
+    // bribeCost = 0.15 → cost = round(1 * 0.15) = 0, which is NOT > cash
+    // We need cost > cash. Use cash=0 so cost=0 is NOT > 0 — that won't fail.
+    // Instead, set a very high bribeCost so cost exceeds cash.
+    const state = combatState({ cash: 5 });
+    state.combat.encounter.bribeCost = 0.99;
+    // cost = round(5 * 0.99) = 5, which is NOT > 5
+    // Use bribeCost > 1 to force cost > cash
+    state.combat.encounter.bribeCost = 1.5;
+    // cost = round(5 * 1.5) = 8 > 5 → fail
+    const result = combatAction(state, 'bribe');
+    expect(result!.result).toBe('continue');
+    expect(result!.log.some((l: string) => l.includes("enough cash"))).toBe(true);
+  });
+
+  it('bribe kit halves the cost', () => {
+    const state = combatState({ cash: 10000, hasBribeKit: true });
+    const result = combatAction(state, 'bribe');
+    // cost = round(round(10000 * 0.15) * 0.5) = round(1500 * 0.5) = 750
+    // Actually: cost = round(10000 * 0.15) = 1500, then cost = round(1500 * 0.5) = 750
+    expect(result!.result).toBe('bribed');
+    expect(state.cash).toBe(10000 - 750);
+    expect(state.combat).toBeNull();
+  });
+
+  it('returns continue (not bribed) when cash is insufficient', () => {
+    const state = combatState({ cash: 2 });
+    state.combat.encounter.bribeCost = 5;
+    // cost = round(2 * 5) = 10 > 2
+    const result = combatAction(state, 'bribe');
+    expect(result!.result).toBe('continue');
+    expect(state.combat).not.toBeNull();
+    expect(state.cash).toBe(2); // cash untouched
+  });
+});

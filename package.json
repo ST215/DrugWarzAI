@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "eleventy --config=eleventy.config.cjs --serve",
     "build": "eleventy --config=eleventy.config.cjs",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test"
   },
   "keywords": [
     "drug-wars",
@@ -21,6 +24,11 @@
     "animejs": "^4.3.6"
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.2"
+    "@11ty/eleventy": "^3.1.2",
+    "@playwright/test": "^1.58.2",
+    "@vitest/coverage-v8": "^4.0.18",
+    "happy-dom": "^20.7.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
   }
 }

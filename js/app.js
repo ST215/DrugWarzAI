@@ -556,5 +556,13 @@ function processEventQueue(onAllDone) {
   }
 }
 
+// ---- Debug Hook (localhost only) ----
+if (location.hostname === 'localhost') {
+  window.__DRUGWARZ_DEBUG__ = {
+    getState: () => state,
+    setState: (s) => { state = s; renderGame(); },
+  };
+}
+
 // ---- Start ----
 goToTitle();

@@ -1082,7 +1082,7 @@ function applyGovernmentStrike(state, strike) {
   state.eventsLog.push({ day: state.day, event: strike.title, cashLost, healthLost: strike.healthLoss });
 }
 
-function applyRandomEvent(state, event) {
+export function applyRandomEvent(state, event) {
   const result = { type: event.type, title: event.title, details: [] };
 
   switch (event.effect) {
@@ -1164,7 +1164,7 @@ function applyRandomEvent(state, event) {
 }
 
 // ---- Wealth Event Application ----
-function applyWealthEvent(state, event) {
+export function applyWealthEvent(state, event) {
   const result = { type: 'wealth_event', title: event.title, details: [] };
   result.message = event.message;
 

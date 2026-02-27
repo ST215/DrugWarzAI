@@ -1,0 +1,83 @@
+import { DRUGS, LOCATIONS, WEAPONS, NPC_DEALERS, GAME_CONFIG } from '../../data.js';
+
+/**
+ * Creates a deterministic game state for testing.
+ * No Math.random calls — all values are fixed at midpoints.
+ */
+export function createTestState(overrides: Record<string, any> = {}) {
+  const atlanta = LOCATIONS.find(l => l.id === 'atlanta')!;
+  const config = GAME_CONFIG.classic;
+
+  // Deterministic prices at midpoint of min/max range
+  const prices: Record<string, number> = {};
+  for (const drug of DRUGS) {
+    prices[drug.id] = Math.round((drug.minPrice + drug.maxPrice) / 2);
+  }
+
+  // Deterministic purity at 70 for all drugs
+  const purity: Record<string, number> = {};
+  for (const drug of DRUGS) {
+    purity[drug.id] = 70;
+  }
+
+  const state: any = {
+    mode: 'classic',
+    day: 1,
+    maxDays: config.maxDays,
+    cash: config.startingCash,
+    debt: config.startingDebt,
+    bank: 0,
+    health: config.startingHealth,
+    maxHealth: 100,
+    armor: 0,
+    inventorySize: config.inventorySize,
+    inventory: {},
+    location: atlanta,
+    prices,
+    purity,
+    priceHistory: {},
+    weapon: WEAPONS[0], // fists
+    properties: {},
+    totalPropertyIncome: 0,
+    plugs: [],
+    dealers: Object.fromEntries(
+      NPC_DEALERS.map(d => [d.id, { status: 'neutral', lastInteraction: 0 }])
+    ),
+    loanTier: 0,
+    loansRepaid: 0,
+    fentanylMoved: 0,
+    fentanylHeat: 0,
+    governmentStrikes: 0,
+    totalBuys: 0,
+    totalSells: 0,
+    totalProfit: 0,
+    highestCash: config.startingCash,
+    kills: 0,
+    stats: {
+      netWorthHistory: [],
+      totalRevenue: 0,
+      totalSpent: 0,
+      drugsSold: 0,
+      drugsBought: 0,
+      biggestTrade: 0,
+      citiesVisited: [],
+      combatsWon: 0,
+      combatsLost: 0,
+      combatsFled: 0,
+      daysInCity: 0,
+      wealthEventsTriggered: 0,
+    },
+    territories: {},
+    dealersKilled: 0,
+    heatReduceUses: 0,
+    combat: null,
+    costBasis: {},
+    sessionHighLow: {},
+    eventsLog: [],
+    gameOver: false,
+    gameOverReason: '',
+    score: 0,
+  };
+
+  return { ...state, ...overrides };
+}
