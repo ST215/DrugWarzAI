@@ -17,10 +17,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/JavaScript-ES2024+-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">
+  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">
   <img src="https://img.shields.io/badge/CSS3-Custom%20Properties-1572B6?logo=css3&logoColor=fff" alt="CSS3">
   <img src="https://img.shields.io/badge/11ty-v3.1-222?logo=eleventy&logoColor=fff" alt="Eleventy">
   <img src="https://img.shields.io/badge/anime.js-v4.3-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">
+  <img src="https://img.shields.io/badge/Vitest-4.0-6E9F18?logo=vitest&logoColor=fff" alt="Vitest">
+  <img src="https://img.shields.io/badge/Playwright-1.58-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">
   <img src="https://img.shields.io/badge/Cloudflare%20Pages-Deployed-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">
   <img src="https://img.shields.io/badge/GoatCounter-Analytics-9954ed?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiM5OTU0ZWQiLz48L3N2Zz4=&logoColor=fff" alt="GoatCounter">
   <img src="https://img.shields.io/github/license/ST215/DrugWarzAI" alt="License">
@@ -32,7 +34,7 @@
 
 Drug Warz AI is a free, open-source browser game inspired by the 1984 DOS classic *Drug Wars* by John E. Dell. Trade drugs across 19 cities spanning the US, Latin America, Europe, and Asia. Hire underlings, negotiate with NPC dealers, fight cartels, claim territories, and build your empire — all from your browser with no downloads, accounts, or installs.
 
-The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: vanilla JS modules, one animation library, and pure CSS.
+The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: TypeScript modules, one animation library, and pure CSS. The travel map is a real CartoDB Dark Matter cartographic map with hand-mapped city coordinates. 273 automated tests (unit + simulation) keep the game engine stable.
 
 **[Play it live at drugwarz.pages.dev](https://drugwarz.pages.dev)**
 
@@ -42,7 +44,7 @@ The entire game runs client-side with zero backend. Your save data lives in your
 
 | | Feature | Description |
 |---|---|---|
-| :earth_africa: | **19 Cities** | Trade across NYC, Miami, Medellín, Bangkok, Amsterdam, Lagos, and more |
+| :earth_africa: | **18 Cities** | Trade across NYC, Miami, Medellín, Bangkok, Amsterdam, Lagos, and more |
 | :pill: | **12 Drugs** | From weed to fentanyl — each with unique price ranges, purity levels, and risk |
 | :chart_with_upwards_trend: | **Bloomberg Market Terminal** | Real-time price tickers, sparkline charts, session high/low, and P&L tracking |
 | :test_tube: | **Purity System** | Drug purity varies by city (source vs consumer). Purity directly affects your sell price |
@@ -65,22 +67,38 @@ The entire game runs client-side with zero backend. Your save data lives in your
 
 ## Tech Stack
 
-This project is built with an intentionally minimal dependency footprint. No React, no Tailwind, no bundler — just the browser platform and two dependencies.
+This project is built with an intentionally minimal dependency footprint. No React, no Tailwind, no bundler — just the browser platform, TypeScript, and a handful of dependencies.
 
 ### Core
 
 | Technology | Role | Details |
 |---|---|---|
-| [<img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">](https://developer.mozilla.org/en-US/docs/Web/JavaScript) | **Game Engine** | Vanilla ES2024+ modules. All game logic, state management, UI rendering, and event handling. Zero framework overhead. |
+| [<img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">](https://www.typescriptlang.org/) | **Game Engine** | Strict-mode TypeScript compiled to ES2024+ modules. All game logic, state management, UI rendering, and event handling. Zero framework overhead. |
 | [<img src="https://img.shields.io/badge/CSS3-1572B6?logo=css3&logoColor=fff" alt="CSS3">](https://developer.mozilla.org/en-US/docs/Web/CSS) | **Styling & Theming** | Pure CSS with custom properties for dark theme, flexbox/grid layouts, keyframe animations, and responsive design. No CSS framework. |
 | [<img src="https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=fff" alt="HTML5">](https://developer.mozilla.org/en-US/docs/Web/HTML) | **Structure** | Semantic HTML5 with Nunjucks templating via 11ty. |
 
-### Dependencies
+### Runtime Dependencies
 
 | Technology | Role | Details |
 |---|---|---|
 | [<img src="https://img.shields.io/badge/anime.js_v4-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">](https://animejs.com/) | **Animations** | Screen transitions, staggered UI entrances, ticker flashes, counter animations, and travel modal effects. The only runtime dependency. |
-| [<img src="https://img.shields.io/badge/Eleventy_v3-222?logo=eleventy&logoColor=fff" alt="Eleventy">](https://www.11ty.dev/) | **Static Site Generator** | Builds the landing page, history page, and all i18n localized variants from Nunjucks templates. Dev dependency only — not shipped to the browser. |
+
+### Dev Dependencies
+
+| Technology | Role | Details |
+|---|---|---|
+| [<img src="https://img.shields.io/badge/Eleventy_v3-222?logo=eleventy&logoColor=fff" alt="Eleventy">](https://www.11ty.dev/) | **Static Site Generator** | Builds the landing page, history page, and all i18n localized variants from Nunjucks templates. Not shipped to the browser. |
+| [<img src="https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&logoColor=fff" alt="Vitest">](https://vitest.dev/) | **Testing** | 273 unit + simulation tests across 14 test files. Includes 4-strategy AI simulation harness (200 games each) for balance testing. |
+| [<img src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">](https://playwright.dev/) | **E2E & Map Capture** | End-to-end browser testing and automated CartoDB map screenshot generation (`scripts/capture-map.mjs`). |
+| [<img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">](https://www.typescriptlang.org/) | **Type Safety** | Strict-mode compilation with full type coverage across game engine, UI, and test suites. |
+
+### Map & Cartography
+
+| Technology | Role | Details |
+|---|---|---|
+| [<img src="https://img.shields.io/badge/CARTO-2C2D72?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiMyQzJENzIiLz48L3N2Zz4=&logoColor=fff" alt="CARTO">](https://carto.com/basemaps/) | **Dark Matter Tiles** | CartoDB Dark Matter (no labels) basemap tiles power the travel animation world map. Dark aesthetic, no text clutter. |
+| [<img src="https://img.shields.io/badge/OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=fff" alt="OpenStreetMap">](https://www.openstreetmap.org/) | **Map Data** | CartoDB tiles are built on OpenStreetMap geographic data. |
+| [<img src="https://img.shields.io/badge/Leaflet-199900?logo=leaflet&logoColor=fff" alt="Leaflet">](https://leafletjs.com/) | **Map Rendering** | Used in the `scripts/capture-map.mjs` Playwright pipeline to render tiles at the correct viewport/zoom before screenshot capture. |
 
 ### Browser APIs
 
@@ -105,38 +123,62 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 | [Nunjucks](https://mozilla.github.io/nunjucks/) | HTML templating engine (via 11ty). Layouts, partials, and localized page generation. |
 | Custom i18n system | 5-language support with JSON translation files and 11ty pagination for localized routes (`/de/`, `/es/`, `/pt/`, `/fr/`). |
 
+### AI-Assisted Development
+
+| Tool | Role |
+|---|---|
+| [Claude Code](https://claude.ai/claude-code) | AI pair programmer. Authored game engine, test suites, simulation harness, map capture pipeline, and coordinate picker tool. |
+
 ---
 
 ## Project Structure
 
 ```
 DrugWarzAI/
-├── js/
-│   ├── app.js              # Main application — routing, event wiring, screen management
-│   ├── game.js             # Game engine — state, buy/sell, travel, combat, plugs, events
-│   ├── ui.js               # UI rendering — all screens, tabs, overlays, and charts
-│   ├── data.js             # Game data — drugs, locations, weapons, dealers, events, help
-│   ├── animations.js       # anime.js integration, particles, procedural audio
-│   └── i18n.js             # Internationalization helper
+├── js/                        # TypeScript source (compiled to JS)
+│   ├── app.ts                 # Main application — routing, event wiring, screen management
+│   ├── game.ts                # Game engine — state, buy/sell, travel, combat, plugs, events
+│   ├── ui.ts                  # UI rendering — all screens, tabs, overlays, and charts
+│   ├── data.ts                # Game data — drugs, locations, weapons, dealers, events, coords
+│   ├── types.ts               # TypeScript type definitions
+│   ├── animations.ts          # anime.js integration, particles, procedural audio
+│   ├── i18n.ts                # Internationalization helper
+│   └── __tests__/             # Test suites (Vitest)
+│       ├── game-*.test.ts     # Unit tests (combat, trading, travel, finance, events, etc.)
+│       ├── ui-rendering.test.ts
+│       ├── helpers/
+│       │   └── state-factory.ts
+│       └── simulation/        # AI simulation harness
+│           ├── simulator.ts   # 4 AI strategies, game runner, aggregation
+│           ├── simulate.test.ts # Balance assertion tests (200 games × 4 strategies)
+│           └── seeded-random.ts # Mulberry32 deterministic PRNG
 ├── css/
-│   └── main.css            # All styles — dark theme, responsive, component classes
+│   └── main.css               # All styles — dark theme, responsive, component classes
+├── scripts/                   # Dev tooling
+│   ├── capture-map.mjs        # Playwright: renders CartoDB tiles → screenshots world map
+│   └── map-coords.html        # Interactive coordinate picker (open in browser, click cities)
 ├── src/
-│   ├── index.njk           # Landing page template
-│   ├── game/index.njk      # Game page (standalone, no base layout)
-│   ├── localized-game.njk  # i18n game page generator (11ty pagination)
+│   ├── index.njk              # Landing page template
+│   ├── game/index.njk         # Game page (standalone, no base layout)
+│   ├── localized-game.njk     # i18n game page generator (11ty pagination)
 │   ├── _includes/
-│   │   └── base.njk        # Base HTML layout
+│   │   └── base.njk           # Base HTML layout
 │   └── _data/
-│       ├── site.cjs         # Site metadata
-│       ├── languages.cjs    # Language configuration
-│       └── i18n/            # Translation JSON files (en, de, es, pt, fr)
+│       ├── site.cjs           # Site metadata
+│       ├── languages.cjs      # Language configuration
+│       └── i18n/              # Translation JSON files (en, de, es, pt, fr)
 ├── assets/
-│   ├── og-image.jpg         # Social sharing / hero image
-│   ├── favicon.ico          # Favicon
-│   └── icon-*.png           # PWA icons
-├── eleventy.config.cjs      # 11ty configuration
+│   ├── map-world.webp         # CartoDB Dark Matter world map (auto-generated via Playwright)
+│   ├── og-image.jpg           # Social sharing / hero image
+│   ├── favicon.ico            # Favicon
+│   └── icon-*.png             # PWA icons
+├── e2e/                       # Playwright end-to-end tests
+├── tsconfig.json              # TypeScript config (strict mode)
+├── vitest.config.ts           # Vitest test runner config
+├── playwright.config.ts       # Playwright config
+├── eleventy.config.cjs        # 11ty configuration
 ├── package.json
-└── _site/                   # Build output (deploy target)
+└── _site/                     # Build output (deploy target)
 ```
 
 ---
@@ -151,14 +193,31 @@ cd DrugWarzAI
 # Install dependencies
 npm install
 
-# Development server with hot reload
+# Development server with hot reload (TypeScript watch + 11ty serve)
 npm run dev
 
 # Production build
 npm run build
+
+# Run tests (273 unit + simulation tests)
+npm test
+
+# Type check
+npm run typecheck
+
+# Regenerate world map from CartoDB tiles
+node scripts/capture-map.mjs
 ```
 
 The dev server runs at `http://localhost:8080`. The production build outputs to `_site/`.
+
+### Map Coordinate Workflow
+
+The travel animation map uses a real CartoDB Dark Matter screenshot with hand-mapped city coordinates:
+
+1. `scripts/capture-map.mjs` uses Playwright to render Leaflet + CartoDB tiles and screenshot the map
+2. `scripts/map-coords.html` is an interactive tool — open in a browser, click each city on the map to record its percentage coordinates
+3. Coordinates are pasted into `LOCATION_COORDS` in `js/data.ts`
 
 ---
 
@@ -173,12 +232,30 @@ The dev server runs at `http://localhost:8080`. The production build outputs to 
 
 This project stands on the shoulders of incredible open-source work:
 
+### The Original
 - **[Drug Wars (1984)](https://en.wikipedia.org/wiki/Drug_Wars_(video_game))** by John E. Dell — the DOS classic that started it all
+
+### Runtime
 - **[anime.js](https://animejs.com/)** by [Julian Garnier](https://github.com/juliangarnier) — lightweight and powerful animation engine
+
+### Cartography & Map Data
+- **[OpenStreetMap](https://www.openstreetmap.org/)** — the free, open geographic database powering the world map. Map data &copy; OpenStreetMap contributors
+- **[CARTO](https://carto.com/)** — CartoDB Dark Matter basemap tiles (dark, label-free) used for the travel animation map
+- **[Leaflet](https://leafletjs.com/)** by [Volodymyr Agafonkin](https://github.com/mourner) — open-source interactive map library used in the map capture pipeline
+
+### Build & Test
+- **[TypeScript](https://www.typescriptlang.org/)** by Microsoft — strict-mode type safety across the entire codebase
+- **[Vitest](https://vitest.dev/)** — blazing fast test runner powering 273 unit and simulation tests
+- **[Playwright](https://playwright.dev/)** by Microsoft — browser automation for E2E tests and automated map screenshot capture
 - **[Eleventy](https://www.11ty.dev/)** by [Zach Leatherman](https://github.com/zachleat) — the simplest static site generator
 - **[Nunjucks](https://mozilla.github.io/nunjucks/)** by Mozilla — powerful templating for JavaScript
+
+### Infrastructure
 - **[Cloudflare Pages](https://pages.cloudflare.com/)** — fast, free global edge hosting
 - **[GoatCounter](https://www.goatcounter.com/)** by [Martin Tournoij](https://github.com/arp242) — open-source, privacy-friendly analytics
+
+### AI & Tooling
+- **[Claude Code](https://claude.ai/claude-code)** by [Anthropic](https://www.anthropic.com/) — AI pair programmer that co-authored the game engine, test suites, simulation harness, and map tooling
 - **[Shields.io](https://shields.io/)** — badges for open-source projects
 
 ---
