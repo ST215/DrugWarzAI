@@ -1,8 +1,8 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { travel, stayNight } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed } from './helpers/mock-random.js';
-import { DRUGS, LOCATIONS } from '../../js/data.js';
+import { travel, stayNight } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed } from './helpers/mock-random.ts';
+import { DRUGS, LOCATIONS } from '../../js/data.ts';
 
 beforeEach(() => mockRandomFixed(0.99));
 afterEach(() => vi.restoreAllMocks());

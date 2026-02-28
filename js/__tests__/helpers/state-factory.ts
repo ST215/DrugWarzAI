@@ -1,4 +1,4 @@
-import { DRUGS, LOCATIONS, WEAPONS, NPC_DEALERS, GAME_CONFIG } from '../../data.js';
+import { DRUGS, LOCATIONS, WEAPONS, NPC_DEALERS, GAME_CONFIG } from '../../data.ts';
 
 /**
  * Creates a deterministic game state for testing.

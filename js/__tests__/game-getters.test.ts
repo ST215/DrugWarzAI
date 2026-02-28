@@ -13,8 +13,8 @@ import {
   getSessionHighLow,
   getDrugById,
   calculateScore,
-} from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
+} from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 describe('getInventoryCount', () => {
   it('returns 0 for empty inventory', () => {

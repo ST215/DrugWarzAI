@@ -1,6 +1,6 @@
 module.exports = function (eleventyConfig) {
   // Passthrough copy — game assets served as-is
-  eleventyConfig.addPassthroughCopy({ 'js/*.js': 'js' });
+  eleventyConfig.addPassthroughCopy({ 'dist/js': 'js' });
   eleventyConfig.addPassthroughCopy('css');
   eleventyConfig.addPassthroughCopy('assets');
   eleventyConfig.addPassthroughCopy({ 'node_modules/animejs': 'node_modules/animejs' });

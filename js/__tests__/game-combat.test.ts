@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { combatAction } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed, mockRandomSequence } from './helpers/mock-random.js';
+import { combatAction } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed, mockRandomSequence } from './helpers/mock-random.ts';
 
 // WEAPONS[0] is fists: { damage: 5, accuracy: 0.6 }
 

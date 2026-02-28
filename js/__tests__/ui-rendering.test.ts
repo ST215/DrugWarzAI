@@ -9,8 +9,8 @@ import {
   renderFinance,
   renderStats,
   renderGameNav,
-} from '../../js/ui.js';
-import { createTestState } from './helpers/state-factory.js';
+} from '../../js/ui.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 let container: HTMLElement;
 

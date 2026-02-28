@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buyDrug, sellDrug } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
+import { buyDrug, sellDrug } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 // Midpoint prices from data.js: weed=700, cocaine=26500, fentanyl=47500
 // Default purity: 70 for all drugs

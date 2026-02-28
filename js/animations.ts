@@ -2,10 +2,15 @@
 // DRUG WARZ - Animations (anime.js v4)
 // ============================================
 
+// @ts-expect-error animejs v4 ESM bundle has no type declarations
 import { animate, stagger } from '../node_modules/animejs/dist/bundles/anime.esm.min.js';
 
+interface Particle {
+  x: number; y: number; vx: number; vy: number; r: number; alpha: number;
+}
+
 // ---- Screen Transitions ----
-export function animateScreenIn(screenEl) {
+export function animateScreenIn(screenEl: HTMLElement): void {
   screenEl.classList.add('active');
   animate(screenEl, {
     opacity: [0, 1],
@@ -15,8 +20,8 @@ export function animateScreenIn(screenEl) {
   });
 }
 
-export function animateScreenOut(screenEl) {
-  return new Promise(resolve => {
+export function animateScreenOut(screenEl: HTMLElement): Promise<void> {
+  return new Promise<void>(resolve => {
     animate(screenEl, {
       opacity: [1, 0],
       translateY: [0, -10],
@@ -31,7 +36,7 @@ export function animateScreenOut(screenEl) {
 }
 
 // ---- Stagger children in ----
-export function staggerIn(parentEl, selector = ':scope > *') {
+export function staggerIn(parentEl: HTMLElement, selector: string = ':scope > *'): void {
   const children = parentEl.querySelectorAll(selector);
   if (children.length === 0) return;
   animate(children, {
@@ -44,7 +49,7 @@ export function staggerIn(parentEl, selector = ':scope > *') {
 }
 
 // ---- Flash element (for buys/sells) ----
-export function flashElement(el, color = 'rgba(74,158,255,0.2)') {
+export function flashElement(el: HTMLElement, color: string = 'rgba(74,158,255,0.2)'): void {
   animate(el, {
     backgroundColor: [color, 'transparent'],
     duration: 400,
@@ -53,7 +58,7 @@ export function flashElement(el, color = 'rgba(74,158,255,0.2)') {
 }
 
 // ---- Shake (for errors, damage) ----
-export function shake(el) {
+export function shake(el: HTMLElement): void {
   animate(el, {
     translateX: [-6, 5, -4, 3, -1, 0],
     duration: 350,
@@ -62,7 +67,7 @@ export function shake(el) {
 }
 
 // ---- Pulse (for important elements) ----
-export function pulse(el) {
+export function pulse(el: HTMLElement): void {
   animate(el, {
     scale: [1, 1.05, 1],
     duration: 300,
@@ -71,7 +76,7 @@ export function pulse(el) {
 }
 
 // ---- Event modal entrance ----
-export function animateEventIn(overlayEl, modalEl) {
+export function animateEventIn(overlayEl: HTMLElement, modalEl: HTMLElement): void {
   overlayEl.classList.add('active');
   animate(modalEl, {
     scale: [0.85, 1],
@@ -82,8 +87,8 @@ export function animateEventIn(overlayEl, modalEl) {
 }
 
 // ---- Event modal exit ----
-export function animateEventOut(overlayEl, modalEl) {
-  return new Promise(resolve => {
+export function animateEventOut(overlayEl: HTMLElement, modalEl: HTMLElement): Promise<void> {
+  return new Promise<void>(resolve => {
     animate(modalEl, {
       scale: [1, 0.9],
       opacity: [1, 0],
@@ -98,9 +103,9 @@ export function animateEventOut(overlayEl, modalEl) {
 }
 
 // ---- Travel Modal Animation ----
-export function animateTravelModal(overlayEl, fromCity, toCity, fromCoords, toCoords) {
-  return new Promise(resolve => {
-    const modal = overlayEl.querySelector('.event-modal');
+export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toCity: string, fromCoords: { x: number; y: number } | undefined, toCoords: { x: number; y: number } | undefined): Promise<void> {
+  return new Promise<void>(resolve => {
+    const modal = overlayEl.querySelector('.event-modal') as HTMLElement;
     modal.className = 'event-modal';
 
     // Build the map with dots and plane
@@ -132,8 +137,8 @@ export function animateTravelModal(overlayEl, fromCity, toCity, fromCoords, toCo
       ease: 'outBack',
     });
 
-    const planeEl = modal.querySelector('#travel-plane');
-    const statusEl = modal.querySelector('#travel-status');
+    const planeEl = modal.querySelector('#travel-plane') as HTMLElement;
+    const statusEl = modal.querySelector('#travel-status') as HTMLElement;
 
     // Calculate rotation angle
     const dx = tx - fx;
@@ -176,42 +181,48 @@ export function animateTravelModal(overlayEl, fromCity, toCity, fromCoords, toCo
 }
 
 // ---- Price Ticker Flash ----
-export function animatePriceChange(el, direction) {
+export function animatePriceChange(el: HTMLElement, direction: string): void {
   const cls = direction === 'up' ? 'ticker-flash-up' : 'ticker-flash-down';
   el.classList.add(cls);
   el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
 }
 
-export function tickerFlash(containerEl) {
+export function tickerFlash(containerEl: HTMLElement): void {
   const cells = containerEl.querySelectorAll('.bloomberg-price-cell');
-  cells.forEach(cell => {
+  cells.forEach((cell: Element) => {
     const changeEl = cell.querySelector('.bloomberg-change');
     if (!changeEl) return;
     const isUp = changeEl.classList.contains('change-up');
     const isDown = changeEl.classList.contains('change-down');
     if (isUp || isDown) {
-      animatePriceChange(cell.closest('tr'), isUp ? 'up' : 'down');
+      const row = cell.closest('tr');
+      if (row) animatePriceChange(row, isUp ? 'up' : 'down');
     }
   });
 }
 
 // ---- Particles background ----
 export class ParticleBackground {
-  constructor(canvas) {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  particles: Particle[];
+  running: boolean;
+
+  constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d')!;
     this.particles = [];
     this.running = false;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
-  resize() {
+  resize(): void {
     this.canvas.width = window.innerWidth;
     this.canvas.height = window.innerHeight;
   }
 
-  init(count = 40) {
+  init(count: number = 40): void {
     this.particles = [];
     for (let i = 0; i < count; i++) {
       this.particles.push({
@@ -229,7 +240,7 @@ export class ParticleBackground {
     }
   }
 
-  loop() {
+  loop(): void {
     if (!this.running) return;
     const { ctx, canvas, particles } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -266,13 +277,13 @@ export class ParticleBackground {
     requestAnimationFrame(() => this.loop());
   }
 
-  stop() {
+  stop(): void {
     this.running = false;
   }
 }
 
 // ---- Animated Counter ----
-export function animateCounter(element, fromVal, toVal, duration = 600) {
+export function animateCounter(element: HTMLElement, fromVal: number, toVal: number, duration: number = 600): void {
   const obj = { val: fromVal };
   animate(obj, {
     val: toVal,
@@ -285,7 +296,7 @@ export function animateCounter(element, fromVal, toVal, duration = 600) {
 }
 
 // ---- Toast animation ----
-export function showToast(container, message, type = 'info', duration = 2500) {
+export function showToast(container: HTMLElement, message: string, type: string = 'info', duration: number = 2500): void {
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
   toast.textContent = message;
@@ -302,11 +313,11 @@ export function showToast(container, message, type = 'info', duration = 2500) {
 }
 
 // ---- Sound effects via Web Audio API ----
-let audioCtx = null;
+let audioCtx: AudioContext | null = null;
 
-function getAudioCtx() {
+function getAudioCtx(): AudioContext {
   if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx = new AudioContext();
   }
   return audioCtx;
 }

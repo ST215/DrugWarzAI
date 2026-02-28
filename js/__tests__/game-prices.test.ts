@@ -1,8 +1,8 @@
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { generatePrices, generatePurity } from '../../js/game.js';
-import { DRUGS, LOCATIONS } from '../../js/data.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed } from './helpers/mock-random.js';
+import { generatePrices, generatePurity } from '../../js/game.ts';
+import { DRUGS, LOCATIONS } from '../../js/data.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed } from './helpers/mock-random.ts';
 
 const medellin = LOCATIONS.find(l => l.id === 'medellin')!;
 const miami = LOCATIONS.find(l => l.id === 'miami')!;

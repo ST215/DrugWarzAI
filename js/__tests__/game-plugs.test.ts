@@ -5,9 +5,9 @@ import {
   autoAssignPlugs,
   collectFromPlug,
   huntPlug,
-} from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed } from './helpers/mock-random.js';
+} from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed } from './helpers/mock-random.ts';
 
 afterEach(() => vi.restoreAllMocks());
 

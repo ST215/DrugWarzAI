@@ -11,7 +11,7 @@ import {
   PLUG_TYPES,
   RANDOM_EVENTS,
   WEALTH_EVENTS,
-} from '../../js/data.js';
+} from '../../js/data.ts';
 
 // ---- DRUGS ----
 describe('DRUGS', () => {

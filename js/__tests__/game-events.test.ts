@@ -1,8 +1,8 @@
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { applyRandomEvent, applyWealthEvent } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed } from './helpers/mock-random.js';
-import { DRUGS, PROPERTIES } from '../../js/data.js';
+import { applyRandomEvent, applyWealthEvent } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed } from './helpers/mock-random.ts';
+import { DRUGS, PROPERTIES } from '../../js/data.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,7 +22,7 @@ describe('applyRandomEvent', () => {
       getMessage: (drug: any) => `${drug.name} prices doubled!`,
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.prices['weed']).toBe(Math.round(weedPriceBefore * 2.0));
   });
@@ -40,7 +40,7 @@ describe('applyRandomEvent', () => {
       getMessage: (drug: any) => `Found some ${drug.name}!`,
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.inventory['weed']).toBe(5);
     expect(result!.details[0]).toContain('+5');
@@ -59,7 +59,7 @@ describe('applyRandomEvent', () => {
       getMessage: (drug: any) => `Found some ${drug.name}!`,
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).toBeNull();
   });
 
@@ -75,7 +75,7 @@ describe('applyRandomEvent', () => {
       amount: { min: 500, max: 500 },
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     // rand(500,500) with Math.random=0.0 → Math.floor(0.0 * (500-500+1)) + 500 = 500
     expect(state.cash).toBe(1500);
@@ -93,7 +93,7 @@ describe('applyRandomEvent', () => {
       message: 'Found extra storage!',
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.inventorySize).toBe(60);
   });
@@ -110,7 +110,7 @@ describe('applyRandomEvent', () => {
       message: 'DEA is watching!',
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.fentanylHeat).toBe(35);
   });
@@ -127,7 +127,7 @@ describe('applyRandomEvent', () => {
       message: 'Things cooled off.',
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.fentanylHeat).toBe(30);
   });
@@ -144,7 +144,7 @@ describe('applyRandomEvent', () => {
       message: 'Cocaine confiscated!',
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.inventory['cocaine']).toBeUndefined();
   });
@@ -161,7 +161,7 @@ describe('applyRandomEvent', () => {
       message: 'Cocaine confiscated!',
     };
 
-    const result = applyRandomEvent(state, event);
+    const result = applyRandomEvent(state, event as any);
     expect(result).toBeNull();
   });
 });
@@ -179,7 +179,7 @@ describe('applyWealthEvent', () => {
       message: 'You got mugged!',
     };
 
-    const result = applyWealthEvent(state, event);
+    const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
     // drain = Math.round(10000 * 0.3) = 3000, cash = 10000 - 3000 = 7000
     expect(state.cash).toBe(7000);
@@ -196,7 +196,7 @@ describe('applyWealthEvent', () => {
       message: 'Feds froze your account!',
     };
 
-    const result = applyWealthEvent(state, event);
+    const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
     // drain = Math.round(50000 * 0.5) = 25000
     expect(state.bank).toBe(25000);
@@ -215,7 +215,7 @@ describe('applyWealthEvent', () => {
       message: 'Cops raided your stash!',
     };
 
-    const result = applyWealthEvent(state, event);
+    const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
     // weed: lose max(1, round(20*0.5)) = 10 → remaining 10
     // cocaine: lose max(1, round(10*0.5)) = 5 → remaining 5
@@ -234,7 +234,7 @@ describe('applyWealthEvent', () => {
       message: 'Feds are closing in!',
     };
 
-    const result = applyWealthEvent(state, event);
+    const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
     expect(state.fentanylHeat).toBe(35);
   });
@@ -254,7 +254,7 @@ describe('applyWealthEvent', () => {
       message: 'Government seized your property!',
     };
 
-    const result = applyWealthEvent(state, event);
+    const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
     // Property removed, inventorySize reduced by storageBonus (25)
     expect(state.inventorySize).toBe(50);

@@ -3,12 +3,12 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "esModuleInterop": true,
-    "strict": false,
-    "checkJs": false,
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["vitest/globals"]
   },
-  "include": ["js/__tests__/**/*.ts", "e2e/**/*.ts"]
+  "include": ["js/**/*.ts", "e2e/**/*.ts"]
 }

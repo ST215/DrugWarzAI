@@ -6,7 +6,7 @@ export default defineConfig({
     environment: 'node',
     coverage: {
       provider: 'v8',
-      include: ['js/game.js', 'js/data.js', 'js/ui.js'],
+      include: ['js/game.ts', 'js/data.ts', 'js/ui.ts'],
       reporter: ['text', 'text-summary'],
     },
   },

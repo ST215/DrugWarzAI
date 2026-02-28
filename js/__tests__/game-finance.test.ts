@@ -4,8 +4,8 @@ import {
   borrowLoan,
   depositBank,
   withdrawBank,
-} from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
+} from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 // Default test state: cash=2000, debt=5500, bank=0
 

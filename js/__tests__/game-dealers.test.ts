@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { interactDealer, payTribute, bulkDeal } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
+import { interactDealer, payTribute, bulkDeal } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 // NPC_DEALERS reference:
 //   escobar: location=medellin, specialDrug=cocaine, tributeCost=5000, bulkDiscount=0.7

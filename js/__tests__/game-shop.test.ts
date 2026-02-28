@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buyWeapon, buyProperty, applyCityItem } from '../../js/game.js';
-import { WEAPONS, PROPERTIES } from '../../js/data.js';
-import { createTestState } from './helpers/state-factory.js';
+import { buyWeapon, buyProperty, applyCityItem } from '../../js/game.ts';
+import { WEAPONS, PROPERTIES } from '../../js/data.ts';
+import { createTestState } from './helpers/state-factory.ts';
 
 // ---- buyWeapon ----
 describe('buyWeapon', () => {
@@ -98,14 +98,14 @@ describe('applyCityItem', () => {
   it('fails when insufficient cash', () => {
     const state = createTestState({ cash: 0 });
     const item = { id: 'armor', name: 'Body Armor', price: 3000, effect: 'armor', value: 30 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(false);
   });
 
   it('armor effect: increases armor', () => {
     const state = createTestState({ cash: 5000, armor: 0 });
     const item = { id: 'armor', name: 'Body Armor', price: 3000, effect: 'armor', value: 30 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
     expect(state.armor).toBe(30);
     expect(state.cash).toBe(2000);
@@ -114,14 +114,14 @@ describe('applyCityItem', () => {
   it('armor caps at 100', () => {
     const state = createTestState({ cash: 10000, armor: 80 });
     const item = { id: 'armor', name: 'Body Armor', price: 3000, effect: 'armor', value: 30 };
-    applyCityItem(state, item);
+    applyCityItem(state, item as any);
     expect(state.armor).toBe(100);
   });
 
   it('heat_reduce effect: reduces fentanylHeat', () => {
     const state = createTestState({ cash: 5000, fentanylHeat: 50 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
     expect(state.fentanylHeat).toBe(40);
     expect(state.cash).toBe(4000);
@@ -130,21 +130,21 @@ describe('applyCityItem', () => {
   it('heat_reduce: 3-day cooldown per item', () => {
     const state = createTestState({ cash: 10000, fentanylHeat: 50, day: 1 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
-    applyCityItem(state, item);
+    applyCityItem(state, item as any);
     expect(state.fentanylHeat).toBe(40);
 
     // Same day — should fail (cooldown)
-    const result2 = applyCityItem(state, item);
+    const result2 = applyCityItem(state, item as any);
     expect(result2.success).toBe(false);
 
     // Day 3 — still on cooldown (< 3 days elapsed)
     state.day = 3;
-    const result3 = applyCityItem(state, item);
+    const result3 = applyCityItem(state, item as any);
     expect(result3.success).toBe(false);
 
     // Day 4 — cooldown expired (3 days elapsed)
     state.day = 4;
-    const result4 = applyCityItem(state, item);
+    const result4 = applyCityItem(state, item as any);
     expect(result4.success).toBe(true);
   });
 
@@ -153,14 +153,14 @@ describe('applyCityItem', () => {
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
 
     // First use: 100% effectiveness → reduce by 10
-    applyCityItem(state, item);
+    applyCityItem(state, item as any);
     expect(state.fentanylHeat).toBe(70);
     expect(state.heatReduceUses).toBe(1);
 
     // Advance day past cooldown for second use
     state.day = 5;
     // Second use: 85% effectiveness → reduce by round(10 * 0.85) = 9
-    applyCityItem(state, item);
+    applyCityItem(state, item as any);
     expect(state.fentanylHeat).toBe(61); // 70 - 9
     expect(state.heatReduceUses).toBe(2);
   });
@@ -168,7 +168,7 @@ describe('applyCityItem', () => {
   it('heal effect: restores health clamped to maxHealth', () => {
     const state = createTestState({ cash: 5000, health: 60 });
     const item = { id: 'medkit', name: 'Med Kit', price: 2000, effect: 'heal', value: 40 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
     expect(state.health).toBe(100); // clamped at maxHealth
     expect(state.cash).toBe(3000);
@@ -177,7 +177,7 @@ describe('applyCityItem', () => {
   it('bribe_discount effect: sets hasBribeKit flag', () => {
     const state = createTestState({ cash: 10000 });
     const item = { id: 'bribe_kit', name: 'Bribe Kit', price: 5000, effect: 'bribe_discount', value: 0.5 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
     expect(state.hasBribeKit).toBe(true);
     expect(state.cash).toBe(5000);
@@ -186,7 +186,7 @@ describe('applyCityItem', () => {
   it('travel_discount effect: sets hasSpeedBoat flag', () => {
     const state = createTestState({ cash: 20000 });
     const item = { id: 'speed_boat', name: 'Speed Boat', price: 15000, effect: 'travel_discount', value: 0.5 };
-    const result = applyCityItem(state, item);
+    const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
     expect(state.hasSpeedBoat).toBe(true);
     expect(state.cash).toBe(5000);

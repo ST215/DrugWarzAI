@@ -2,11 +2,11 @@
 // DRUG WARZ - i18n Module
 // ============================================
 
-let _strings = {};
-let _lang = 'en';
+let _strings: Record<string, string> = {};
+let _lang: string = 'en';
 
 // Detect language from <html lang> attribute or URL path
-function detectLang() {
+function detectLang(): string {
   // Check URL path first: /de/game/, /es/game/, etc.
   const pathMatch = window.location.pathname.match(/^\/(en|de|es|pt|fr)\//);
   if (pathMatch) return pathMatch[1];
@@ -37,10 +37,10 @@ export async function initI18n() {
 }
 
 // Translation function
-export function t(key) {
+export function t(key: string): string {
   return _strings[key] || key;
 }
 
-export function getLang() {
+export function getLang(): string {
   return _lang;
 }

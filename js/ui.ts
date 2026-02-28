@@ -2,7 +2,7 @@
 // DRUG WARZ - UI Renderer
 // ============================================
 
-import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, PLUG_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS } from './data.js';
+import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, PLUG_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS } from './data.ts';
 import {
   getInventoryCount,
   getInventorySpace,
@@ -14,21 +14,22 @@ import {
   getAvgCost,
   getPriceChange,
   getSessionHighLow,
-} from './game.js';
+} from './game.ts';
+import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry } from './types.ts';
 
 // ---- Helpers ----
-function $(sel, parent = document) { return parent.querySelector(sel); }
-function money(n) { return '$' + Math.round(n).toLocaleString(); }
+function $(sel: string, parent: Document | HTMLElement = document): HTMLElement | null { return parent.querySelector(sel); }
+function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
 
 // AbortController to prevent event listener stacking on re-renders
-let _listenerAC = null;
-function freshSignal() {
+let _listenerAC: AbortController | null = null;
+function freshSignal(): AbortSignal {
   if (_listenerAC) _listenerAC.abort();
   _listenerAC = new AbortController();
   return _listenerAC.signal;
 }
 
-function sparklineSVG(dataPoints) {
+function sparklineSVG(dataPoints: number[]): string {
   if (!dataPoints || dataPoints.length < 2) return '';
   const w = 60, h = 22;
   const max = Math.max(...dataPoints);
@@ -43,7 +44,7 @@ function sparklineSVG(dataPoints) {
 }
 
 // ---- Title Screen ----
-export function renderTitleScreen(container, handlers) {
+export function renderTitleScreen(container: HTMLElement, handlers: { hasSave: boolean; onNewGame: () => void; onContinue: () => void; onHighScores: () => void; onHelp: () => void }): void {
   container.innerHTML = `
     <h1 class="game-title">DRUG <span class="warz">WARZ</span></h1>
     <p class="title-subtitle">Buy Low. Sell High. Survive.</p>
@@ -55,18 +56,18 @@ export function renderTitleScreen(container, handlers) {
       <button class="btn btn-full" id="btn-help-title">How to Play</button>
     </div>
   `;
-  $('#btn-new-game', container).addEventListener('click', handlers.onNewGame);
-  $('#btn-high-scores', container).addEventListener('click', handlers.onHighScores);
-  $('#btn-help-title', container).addEventListener('click', handlers.onHelp);
+  $('#btn-new-game', container)!.addEventListener('click', handlers.onNewGame);
+  $('#btn-high-scores', container)!.addEventListener('click', handlers.onHighScores);
+  $('#btn-help-title', container)!.addEventListener('click', handlers.onHelp);
   if (handlers.hasSave) {
-    const btn = $('#btn-continue', container);
+    const btn = $('#btn-continue', container)!;
     btn.style.display = '';
     btn.addEventListener('click', handlers.onContinue);
   }
 }
 
 // ---- Mode Select ----
-export function renderModeScreen(container, handlers) {
+export function renderModeScreen(container: HTMLElement, handlers: { onSelectMode: (mode: string) => void; onBack: () => void }): void {
   container.innerHTML = `
     <h2 style="font-size:1.6rem;font-weight:800;">Choose Your Hustle</h2>
     <div class="mode-cards">
@@ -83,13 +84,13 @@ export function renderModeScreen(container, handlers) {
     </div>
     <button class="btn" id="btn-back-title" style="margin-top:1.5rem;">Back</button>
   `;
-  $('#mode-classic', container).addEventListener('click', () => handlers.onSelectMode('classic'));
-  $('#mode-endless', container).addEventListener('click', () => handlers.onSelectMode('endless'));
-  $('#btn-back-title', container).addEventListener('click', handlers.onBack);
+  $('#mode-classic', container)!.addEventListener('click', () => handlers.onSelectMode('classic'));
+  $('#mode-endless', container)!.addEventListener('click', () => handlers.onSelectMode('endless'));
+  $('#btn-back-title', container)!.addEventListener('click', handlers.onBack);
 }
 
 // ---- HUD ----
-export function renderHUD(hudEl, state) {
+export function renderHUD(hudEl: HTMLElement, state: GameState): void {
   const healthPct = (state.health / state.maxHealth) * 100;
   const healthClass = healthPct < 25 ? 'danger' : healthPct < 50 ? 'warning' : '';
   const heatPct = state.fentanylHeat;
@@ -137,7 +138,7 @@ export function renderHUD(hudEl, state) {
 }
 
 // ---- Game Nav ----
-export function renderGameNav(navEl, activeTab, handlers) {
+export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: { onTabChange: (tab: string) => void }): void {
   const tabs = [
     { id: 'market', label: 'Market' },
     { id: 'inventory', label: 'Inventory' },
@@ -166,7 +167,7 @@ export function renderGameNav(navEl, activeTab, handlers) {
 }
 
 // ---- Market Tab (Bloomberg Terminal Style) ----
-export function renderMarket(container, state, handlers) {
+export function renderMarket(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   // Build message log from eventsLog (most recent first, last 8)
   const recentLogs = (state.eventsLog || []).slice(-8).reverse();
@@ -282,16 +283,16 @@ export function renderMarket(container, state, handlers) {
   `;
 
   // Stay the night button
-  container.querySelector('#btn-stay-night').addEventListener('click', () => {
+  container.querySelector('#btn-stay-night')!.addEventListener('click', () => {
     if (handlers.onStayNight) handlers.onStayNight();
   }, { signal });
 
   // Live trade preview on qty input changes
-  container.querySelectorAll('.qty-input').forEach(input => {
+  container.querySelectorAll<HTMLInputElement>('.qty-input').forEach(input => {
     input.addEventListener('input', () => {
       const drugId = input.id.replace('qty-', '');
       const qty = parseInt(input.value) || 0;
-      const price = parseInt(input.dataset.price) || 0;
+      const price = parseInt(input.dataset.price || '0') || 0;
       const preview = container.querySelector(`#preview-${drugId}`);
       if (preview && qty > 0) {
         const total = qty * price;
@@ -303,31 +304,31 @@ export function renderMarket(container, state, handlers) {
   });
 
   // Event delegation for market table
-  container.querySelector('.market-table').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-action]');
+  container.querySelector('.market-table')!.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (!btn) return;
     const action = btn.dataset.action;
     const drugId = btn.dataset.drug;
-    const qtyInput = container.querySelector(`#qty-${drugId}`);
+    const qtyInput = container.querySelector(`#qty-${drugId}`) as HTMLInputElement;
 
     if (action === 'inc') {
-      qtyInput.value = Math.min(parseInt(qtyInput.value || 0) + 1, parseInt(qtyInput.max) || 9999);
+      qtyInput.value = String(Math.min(parseInt(qtyInput.value || '0') + 1, parseInt(qtyInput.max) || 9999));
       qtyInput.dispatchEvent(new Event('input'));
       return;
     }
     if (action === 'dec') {
-      qtyInput.value = Math.max(parseInt(qtyInput.value || 2) - 1, 1);
+      qtyInput.value = String(Math.max(parseInt(qtyInput.value || '2') - 1, 1));
       qtyInput.dispatchEvent(new Event('input'));
       return;
     }
     if (action === 'setmax') {
-      const owned = state.inventory[drugId] || 0;
+      const owned = state.inventory[drugId!] || 0;
       if (owned > 0) {
-        qtyInput.value = owned;
+        qtyInput.value = String(owned);
       } else {
-        const price = state.prices[drugId];
+        const price = state.prices[drugId!];
         const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
-        qtyInput.value = Math.max(maxQty, 1);
+        qtyInput.value = String(Math.max(maxQty, 1));
       }
       qtyInput.dispatchEvent(new Event('input'));
       return;
@@ -343,7 +344,7 @@ export function renderMarket(container, state, handlers) {
 }
 
 // ---- Inventory Tab (Portfolio Analytics) ----
-export function renderInventory(container, state, handlers) {
+export function renderInventory(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   const count = getInventoryCount(state);
   const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
@@ -359,10 +360,11 @@ export function renderInventory(container, state, handlers) {
   const totalPnlPct = totalCostBasis > 0 ? (totalPnl / totalCostBasis) * 100 : 0;
 
   // Category breakdown
-  const categories = { low: 0, mid: 0, high: 0, extreme: 0 };
-  const categoryColors = { low: 'var(--green)', mid: 'var(--yellow)', high: 'var(--orange)', extreme: 'var(--red)' };
+  const categories: Record<string, number> = { low: 0, mid: 0, high: 0, extreme: 0 };
+  const categoryColors: Record<string, string> = { low: 'var(--green)', mid: 'var(--yellow)', high: 'var(--orange)', extreme: 'var(--red)' };
   for (const drugId of drugIds) {
     const drug = getDrugById(drugId);
+    if (!drug) continue;
     const val = state.inventory[drugId] * (state.prices[drugId] || 0);
     categories[drug.category] = (categories[drug.category] || 0) + val;
   }
@@ -393,6 +395,7 @@ export function renderInventory(container, state, handlers) {
     cardsHtml = '<div class="inv-card-grid">';
     for (const drugId of drugIds) {
       const drug = getDrugById(drugId);
+      if (!drug) continue;
       const qty = state.inventory[drugId];
       const currentPrice = state.prices[drugId] || 0;
       const avgCost = getAvgCost(state, drugId);
@@ -456,16 +459,16 @@ export function renderInventory(container, state, handlers) {
   `;
 
   container.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-sellall]');
+    const btn = (e.target as HTMLElement).closest('[data-sellall]') as HTMLElement | null;
     if (!btn) return;
-    const drugId = btn.dataset.sellall;
+    const drugId = btn.dataset.sellall!;
     const qty = state.inventory[drugId] || 0;
     if (qty > 0) handlers.onSell(drugId, qty);
   }, { signal });
 }
 
 // ---- Travel Tab ----
-export function renderTravel(container, state, handlers) {
+export function renderTravel(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   // Group by region
   const regions = [
     { id: 'usa', label: 'United States', emoji: '🇺🇸' },
@@ -502,13 +505,13 @@ export function renderTravel(container, state, handlers) {
 
   container.innerHTML = html;
 
-  container.querySelectorAll('.location-card:not(.current)').forEach(card => {
+  container.querySelectorAll<HTMLElement>('.location-card:not(.current)').forEach(card => {
     card.addEventListener('click', () => handlers.onTravel(card.dataset.loc));
   });
 }
 
 // ---- Shop Tab (Weapons, Properties, Items) ----
-export function renderShop(container, state, handlers) {
+export function renderShop(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   // Weapons
   let weaponRows = '';
@@ -583,17 +586,17 @@ export function renderShop(container, state, handlers) {
   `;
 
   container.addEventListener('click', (e) => {
-    const wBtn = e.target.closest('[data-buy-weapon]');
+    const wBtn = (e.target as HTMLElement).closest('[data-buy-weapon]') as HTMLElement | null;
     if (wBtn) return handlers.onBuyWeapon(wBtn.dataset.buyWeapon);
-    const pBtn = e.target.closest('[data-buy-property]');
+    const pBtn = (e.target as HTMLElement).closest('[data-buy-property]') as HTMLElement | null;
     if (pBtn) return handlers.onBuyProperty(pBtn.dataset.buyProperty);
-    const iBtn = e.target.closest('[data-buy-item]');
+    const iBtn = (e.target as HTMLElement).closest('[data-buy-item]') as HTMLElement | null;
     if (iBtn) return handlers.onBuyItem(iBtn.dataset.buyItem);
   }, { signal });
 }
 
 // ---- Team Tab (formerly Plugs) ----
-export function renderPlugs(container, state, handlers) {
+export function renderPlugs(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   // Hire section
   let hireRows = '';
@@ -662,25 +665,25 @@ export function renderPlugs(container, state, handlers) {
 
   // Assign overlay for plugs
   container.addEventListener('click', (e) => {
-    const hireBtn = e.target.closest('[data-hire]');
+    const hireBtn = (e.target as HTMLElement).closest('[data-hire]') as HTMLElement | null;
     if (hireBtn) return handlers.onHirePlug(hireBtn.dataset.hire);
 
-    const collectBtn = e.target.closest('[data-collect-plug]');
+    const collectBtn = (e.target as HTMLElement).closest('[data-collect-plug]') as HTMLElement | null;
     if (collectBtn) return handlers.onCollectPlug(collectBtn.dataset.collectPlug);
 
-    const assignBtn = e.target.closest('[data-assign-plug]');
+    const assignBtn = (e.target as HTMLElement).closest('[data-assign-plug]') as HTMLElement | null;
     if (assignBtn) return handlers.onAssignPlug(assignBtn.dataset.assignPlug);
 
-    const huntBtn = e.target.closest('[data-hunt-plug]');
+    const huntBtn = (e.target as HTMLElement).closest('[data-hunt-plug]') as HTMLElement | null;
     if (huntBtn && handlers.onHuntPlug) return handlers.onHuntPlug(huntBtn.dataset.huntPlug);
 
-    const autoBtn = e.target.closest('#btn-auto-assign');
+    const autoBtn = (e.target as HTMLElement).closest('#btn-auto-assign');
     if (autoBtn && handlers.onAutoAssign) return handlers.onAutoAssign();
   }, { signal });
 }
 
 // ---- Plugs Tab (NPC Dealers) ----
-export function renderDealers(container, state, handlers) {
+export function renderDealers(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   const currentLocId = state.location.id;
   const localDealers = NPC_DEALERS.filter(d => d.location === currentLocId);
@@ -748,19 +751,19 @@ export function renderDealers(container, state, handlers) {
   `;
 
   container.addEventListener('click', (e) => {
-    const approachBtn = e.target.closest('[data-dealer-approach]');
+    const approachBtn = (e.target as HTMLElement).closest('[data-dealer-approach]') as HTMLElement | null;
     if (approachBtn && handlers.onDealerInteract) {
       return handlers.onDealerInteract(approachBtn.dataset.dealerApproach, 'approach');
     }
-    const tributeBtn = e.target.closest('[data-dealer-tribute]');
+    const tributeBtn = (e.target as HTMLElement).closest('[data-dealer-tribute]') as HTMLElement | null;
     if (tributeBtn && handlers.onPayTribute) {
       return handlers.onPayTribute(tributeBtn.dataset.dealerTribute);
     }
-    const bulkBtn = e.target.closest('[data-dealer-bulk]');
+    const bulkBtn = (e.target as HTMLElement).closest('[data-dealer-bulk]') as HTMLElement | null;
     if (bulkBtn && handlers.onBulkDeal) {
       return handlers.onBulkDeal(bulkBtn.dataset.dealerBulk);
     }
-    const confrontBtn = e.target.closest('[data-dealer-confront]');
+    const confrontBtn = (e.target as HTMLElement).closest('[data-dealer-confront]') as HTMLElement | null;
     if (confrontBtn && handlers.onDealerInteract) {
       return handlers.onDealerInteract(confrontBtn.dataset.dealerConfront, 'confront');
     }
@@ -768,7 +771,7 @@ export function renderDealers(container, state, handlers) {
 }
 
 // ---- Finance Tab ----
-export function renderFinance(container, state, handlers) {
+export function renderFinance(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   const propIncome = getDailyPropertyIncome(state);
   container.innerHTML = `
@@ -814,33 +817,33 @@ export function renderFinance(container, state, handlers) {
     </div>
   `;
 
-  $('#btn-deposit', container).addEventListener('click', () => { const a = parseInt($('#bank-amount', container).value) || 0; if (a > 0) handlers.onDeposit(a); }, { signal });
-  $('#btn-withdraw', container).addEventListener('click', () => { const a = parseInt($('#bank-amount', container).value) || 0; if (a > 0) handlers.onWithdraw(a); }, { signal });
-  $('#btn-deposit-all', container).addEventListener('click', () => handlers.onDeposit(state.cash), { signal });
-  $('#btn-withdraw-all', container).addEventListener('click', () => handlers.onWithdraw(state.bank), { signal });
+  $('#btn-deposit', container)!.addEventListener('click', () => { const a = parseInt(($('#bank-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onDeposit(a); }, { signal });
+  $('#btn-withdraw', container)!.addEventListener('click', () => { const a = parseInt(($('#bank-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onWithdraw(a); }, { signal });
+  $('#btn-deposit-all', container)!.addEventListener('click', () => handlers.onDeposit(state.cash), { signal });
+  $('#btn-withdraw-all', container)!.addEventListener('click', () => handlers.onWithdraw(state.bank), { signal });
 
   if (state.debt > 0) {
-    $('#btn-pay-debt', container)?.addEventListener('click', () => { const a = parseInt($('#debt-amount', container).value) || 0; if (a > 0) handlers.onPayDebt(a); }, { signal });
+    $('#btn-pay-debt', container)?.addEventListener('click', () => { const a = parseInt(($('#debt-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onPayDebt(a); }, { signal });
     $('#btn-pay-all', container)?.addEventListener('click', () => handlers.onPayDebt(state.cash), { signal });
   }
 
   // Borrow buttons (when debt is 0)
   container.addEventListener('click', (e) => {
-    const borrowBtn = e.target.closest('[data-borrow]');
+    const borrowBtn = (e.target as HTMLElement).closest('[data-borrow]') as HTMLElement | null;
     if (borrowBtn && handlers.onBorrowLoan) {
-      handlers.onBorrowLoan(parseInt(borrowBtn.dataset.borrow));
+      handlers.onBorrowLoan(parseInt(borrowBtn.dataset.borrow!));
     }
   }, { signal });
 }
 
 // ---- Combat UI ----
-export function renderCombat(overlay, state) {
+export function renderCombat(overlay: HTMLElement, state: GameState): void {
   const combat = state.combat;
   if (!combat) return;
   const enc = combat.encounter;
   const hpPct = Math.max(0, (combat.enemyHP / combat.enemyMaxHP) * 100);
   const canBribe = enc.bribeCost > 0;
-  const modal = $('.event-modal', overlay);
+  const modal = $('.event-modal', overlay)!;
   modal.className = 'event-modal';
 
   modal.innerHTML = `
@@ -864,8 +867,8 @@ export function renderCombat(overlay, state) {
 }
 
 // ---- Assign Plug Overlay ----
-export function renderAssignPlugOverlay(overlay, state, plugId, handlers) {
-  const modal = $('.event-modal', overlay);
+export function renderAssignPlugOverlay(overlay: HTMLElement, state: GameState, plugId: string, handlers: Record<string, (...args: any[]) => void>): void {
+  const modal = $('.event-modal', overlay)!;
   modal.className = 'event-modal';
   const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
 
@@ -881,6 +884,7 @@ export function renderAssignPlugOverlay(overlay, state, plugId, handlers) {
   let options = '';
   for (const drugId of drugIds) {
     const drug = getDrugById(drugId);
+    if (!drug) continue;
     const qty = state.inventory[drugId];
     options += `
       <div class="shop-item" style="cursor:pointer;" data-give-drug="${drugId}" data-plug-id="${plugId}">
@@ -904,24 +908,24 @@ export function renderAssignPlugOverlay(overlay, state, plugId, handlers) {
   `;
 
   modal.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-confirm-assign]');
+    const btn = (e.target as HTMLElement).closest('[data-confirm-assign]') as HTMLElement | null;
     if (!btn) return;
     const drugId = btn.dataset.confirmAssign;
     const pid = btn.dataset.plug;
-    const qtyInput = modal.querySelector(`[data-assign-qty="${drugId}"]`);
-    const qty = parseInt(qtyInput?.value) || 1;
+    const qtyInput = modal.querySelector(`[data-assign-qty="${drugId}"]`) as HTMLInputElement | null;
+    const qty = parseInt(qtyInput?.value ?? '1') || 1;
     handlers.onConfirmAssign(pid, drugId, qty);
   });
 }
 
 // ---- Event Overlay ----
-export function renderEvent(overlay, eventData) {
+export function renderEvent(overlay: HTMLElement, eventData: GameEvent): void {
   const isStrike = eventData.type === 'government_strike';
   const titleClass = isStrike ? 'danger' :
     eventData.type === 'loan_shark' ? 'warning' :
     eventData.type === 'windfall' || eventData.type === 'plug' ? (eventData.title.includes('BUSTED') || eventData.title.includes('FLED') ? 'danger' : 'success') : 'info';
 
-  const modal = $('.event-modal', overlay);
+  const modal = $('.event-modal', overlay)!;
   modal.className = `event-modal ${isStrike ? 'government-strike' : ''}`;
   modal.innerHTML = `
     <div class="event-title ${titleClass}">${eventData.title}</div>
@@ -932,7 +936,7 @@ export function renderEvent(overlay, eventData) {
 }
 
 // ---- Game Over ----
-export function renderGameOver(container, state, handlers) {
+export function renderGameOver(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const netWorth = getNetWorth(state);
   container.innerHTML = `
     <div class="gameover-title">GAME OVER</div>
@@ -958,16 +962,16 @@ export function renderGameOver(container, state, handlers) {
     </div>
   `;
 
-  $('#btn-save-score', container).addEventListener('click', () => {
-    const name = $('#player-name', container).value.trim() || 'ANON';
+  $('#btn-save-score', container)!.addEventListener('click', () => {
+    const name = ($('#player-name', container) as HTMLInputElement).value.trim() || 'ANON';
     handlers.onSaveScore(name, state.score, state.mode, state.day);
   });
-  $('#btn-play-again', container).addEventListener('click', handlers.onPlayAgain);
-  $('#btn-main-menu', container).addEventListener('click', handlers.onMainMenu);
+  $('#btn-play-again', container)!.addEventListener('click', handlers.onPlayAgain);
+  $('#btn-main-menu', container)!.addEventListener('click', handlers.onMainMenu);
 }
 
 // ---- High Scores ----
-export function renderHighScores(container, scores, handlers) {
+export function renderHighScores(container: HTMLElement, scores: HighScoreEntry[], handlers: { onBack: () => void }): void {
   let h = '<h2 style="text-align:center;margin-bottom:1rem;">High Scores</h2>';
   if (scores.length === 0) {
     h += '<p style="text-align:center;color:var(--text-muted);">No scores yet.</p>';
@@ -978,10 +982,10 @@ export function renderHighScores(container, scores, handlers) {
   }
   h += '<button class="btn" id="btn-back-scores" style="display:block;margin:1.5rem auto 0;">Back</button>';
   container.innerHTML = h;
-  container.querySelector('#btn-back-scores').addEventListener('click', handlers.onBack);
+  container.querySelector('#btn-back-scores')!.addEventListener('click', handlers.onBack);
 }
 
-export function renderHighScoresInline(container, scores) {
+export function renderHighScoresInline(container: HTMLElement, scores: HighScoreEntry[]): void {
   if (scores.length === 0) return;
   let h = '<table class="highscore-table" style="margin-top:1rem;"><thead><tr><th>#</th><th>Name</th><th>Score</th></tr></thead><tbody>';
   scores.forEach((s, i) => { h += `<tr><td>${i + 1}</td><td>${s.name}</td><td>${s.score.toLocaleString()}</td></tr>`; });
@@ -990,7 +994,7 @@ export function renderHighScoresInline(container, scores) {
 }
 
 // ---- Help Page ----
-export function renderHelp(container, handlers) {
+export function renderHelp(container: HTMLElement, handlers?: { onBack?: () => void }): void {
   let h = '<h2 style="margin-bottom:1rem;">How to Play</h2>';
   for (const section of HELP_SECTIONS) {
     h += `
@@ -1009,7 +1013,7 @@ export function renderHelp(container, handlers) {
 }
 
 // ---- Stats Tab ----
-export function renderStats(container, state) {
+export function renderStats(container: HTMLElement, state: GameState): void {
   const stats = state.stats || {};
   const netWorth = getNetWorth(state);
   const profit = (stats.totalRevenue || 0) - (stats.totalSpent || 0);
@@ -1019,7 +1023,7 @@ export function renderStats(container, state) {
 
   // Find most profitable drug (by volume sold — use eventsLog heuristic or totalSells)
   let mostTraded = 'N/A';
-  const drugCounts = {};
+  const drugCounts: Record<string, number> = {};
   for (const [drugId, qty] of Object.entries(state.inventory || {})) {
     drugCounts[drugId] = (drugCounts[drugId] || 0) + qty;
   }
@@ -1136,15 +1140,15 @@ export function renderStats(container, state) {
 
   // Draw net worth chart
   if (hasChart) {
-    const canvas = container.querySelector('#stats-chart');
+    const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
     if (canvas) drawNetWorthChart(canvas, history);
   }
 }
 
-function drawNetWorthChart(canvas, history) {
-  const ctx = canvas.getContext('2d');
+function drawNetWorthChart(canvas: HTMLCanvasElement, history: NetWorthEntry[]): void {
+  const ctx = canvas.getContext('2d')!;
   const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.parentElement.getBoundingClientRect();
+  const rect = canvas.parentElement!.getBoundingClientRect();
   canvas.width = rect.width * dpr;
   canvas.height = 250 * dpr;
   canvas.style.width = rect.width + 'px';
@@ -1218,7 +1222,7 @@ function drawNetWorthChart(canvas, history) {
 }
 
 // ---- Tech Stack ----
-export function renderTechStack(container) {
+export function renderTechStack(container: HTMLElement): void {
   container.innerHTML = `
     <div class="tech-section">
       <h3 class="tech-title">Built With</h3>

@@ -2,31 +2,39 @@
 // DRUG WARZ - Main Application
 // ============================================
 
+import type { GameState, GameEvent } from './types.ts';
+
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
   buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
   interactDealer, payTribute, bulkDeal, borrowLoan, huntPlug,
-} from './game.js';
+} from './game.ts';
 
-import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.js';
+import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.ts';
 
 import {
   renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
   renderInventory, renderTravel, renderShop, renderPlugs, renderDealers, renderFinance,
   renderCombat, renderAssignPlugOverlay, renderEvent, renderGameOver,
   renderHighScores, renderHighScoresInline, renderHelp, renderTechStack, renderStats,
-} from './ui.js';
+} from './ui.ts';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
   animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert,
   ParticleBackground, tickerFlash, animateTravelModal, animateCounter,
-} from './animations.js';
+} from './animations.ts';
+
+declare global {
+  interface Window {
+    __DRUGWARZ_DEBUG__?: { getState: () => GameState | null; setState: (s: GameState) => void };
+  }
+}
 
 // ---- DOM ----
-const $ = (sel) => document.querySelector(sel);
-const screens = {
+const $ = (sel: string) => document.querySelector(sel) as HTMLElement;
+const screens: Record<string, HTMLElement> = {
   title: $('#screen-title'),
   mode: $('#screen-mode'),
   game: $('#screen-game'),
@@ -43,22 +51,22 @@ const toastContainer = $('#toast-container');
 const techContainer = $('#tech-container');
 
 // ---- State ----
-let state = null;
-let activeTab = 'market';
-let previousCash = 0;
-let eventQueue = [];
-let processingEvent = false;
-let currentScreen = null;
+let state: GameState | null = null;
+let activeTab: string = 'market';
+let previousCash: number = 0;
+let eventQueue: GameEvent[] = [];
+let processingEvent: boolean = false;
+let currentScreen: string | null = null;
 
 // ---- Particles ----
-const particleBg = new ParticleBackground($('#particles-canvas'));
+const particleBg = new ParticleBackground($('#particles-canvas') as HTMLCanvasElement);
 particleBg.init(35);
 
 // ---- Tech Stack (footer) ----
 renderTechStack(techContainer);
 
 // ---- Screen Management ----
-async function showScreen(name) {
+async function showScreen(name: string): Promise<void> {
   if (currentScreen && screens[currentScreen]) {
     await animateScreenOut(screens[currentScreen]);
   }
@@ -68,7 +76,7 @@ async function showScreen(name) {
 }
 
 // ---- Navigation ----
-function goToTitle() {
+function goToTitle(): void {
   const hasSave = !!loadGame();
   renderTitleScreen(screens.title, {
     hasSave,
@@ -86,7 +94,7 @@ function goToTitle() {
   showScreen('title');
 }
 
-function goToModeSelect() {
+function goToModeSelect(): void {
   renderModeScreen(screens.mode, {
     onSelectMode: (mode) => {
       state = createGameState(mode);
@@ -101,19 +109,20 @@ function goToModeSelect() {
   showScreen('mode');
 }
 
-function goToHighScores() {
+function goToHighScores(): void {
   renderHighScores(screens.scores, getHighScores(), { onBack: goToTitle });
   showScreen('scores');
 }
 
-function goToGameOver() {
+function goToGameOver(): void {
+  if (!state) return;
   deleteSave();
   state.score = calculateScore(state);
   renderGameOver(screens.gameover, state, {
     onSaveScore: (name, score, mode, days) => {
       const scores = addHighScore(name, score, mode, days);
       const el = screens.gameover.querySelector('#highscore-list');
-      if (el) renderHighScoresInline(el, scores);
+      if (el) renderHighScoresInline(el as HTMLElement, scores);
       showToast(toastContainer, 'Score saved!', 'success');
     },
     onPlayAgain: goToModeSelect,
@@ -123,7 +132,7 @@ function goToGameOver() {
 }
 
 // ---- Game Rendering ----
-function renderGame() {
+function renderGame(): void {
   if (!state) return;
   renderHUD(hud, state);
   // Animate cash counter if changed
@@ -139,7 +148,8 @@ function renderGame() {
   saveGame(state);
 }
 
-function renderTab() {
+function renderTab(): void {
+  if (!state) return;
   const handlers = {
     onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel, onStayNight: handleStayNight,
     onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
@@ -186,7 +196,8 @@ function renderTab() {
 }
 
 // ---- Trade Handlers ----
-function handleBuy(drugId, qty) {
+function handleBuy(drugId: string, qty: number): void {
+  if (!state) return;
   const result = buyDrug(state, drugId, qty);
   if (result.success) {
     playBuy();
@@ -194,7 +205,7 @@ function handleBuy(drugId, qty) {
     showToast(toastContainer, displayMsg, 'success');
     state.eventsLog.push({ day: state.day, event: displayMsg });
     const row = gameContent.querySelector(`tr[data-drug="${drugId}"]`);
-    if (row) flashElement(row, 'rgba(52,199,89,0.15)');
+    if (row) flashElement(row as HTMLElement, 'rgba(52,199,89,0.15)');
   } else {
     shake(gameContent);
     showToast(toastContainer, result.message, 'error');
@@ -202,7 +213,8 @@ function handleBuy(drugId, qty) {
   renderGame();
 }
 
-function handleSell(drugId, qty) {
+function handleSell(drugId: string, qty: number): void {
+  if (!state) return;
   const result = sellDrug(state, drugId, qty);
   if (result.success) {
     playSell();
@@ -219,7 +231,8 @@ function handleSell(drugId, qty) {
 }
 
 // ---- Stay the Night ----
-function handleStayNight() {
+function handleStayNight(): void {
+  if (!state) return;
   const result = stayNight(state);
   if (!result.success) return;
 
@@ -232,19 +245,20 @@ function handleStayNight() {
   showToast(toastContainer, stayMsg, 'info');
 
   if (eventQueue.length > 0) processEventQueue();
-  if (state.gameOver && eventQueue.length === 0) goToGameOver();
+  if (state?.gameOver && eventQueue.length === 0) goToGameOver();
 }
 
 // ---- Travel ----
-async function handleTravel(locationId) {
+async function handleTravel(locationId: string): Promise<void> {
   // Pre-check: can we afford travel?
   const newLoc = LOCATIONS.find(l => l.id === locationId);
-  let travelCost = newLoc?.travelCost || 0;
-  if (state.hasSpeedBoat && newLoc?.region !== 'usa') travelCost = Math.round(travelCost * 0.5);
-  if (travelCost > state.cash) {
+  let travelCost = (newLoc as any)?.travelCost || 0;
+  if (state!.hasSpeedBoat && newLoc?.region !== 'usa') travelCost = Math.round(travelCost * 0.5);
+  if (travelCost > state!.cash) {
     showToast(toastContainer, `Not enough cash! Travel costs $${travelCost.toLocaleString()}.`, 'error');
     return;
   }
+  if (!state) return;
   if (locationId === state.location.id) return;
 
   playTravel();
@@ -285,23 +299,26 @@ async function handleTravel(locationId) {
     processEventQueue();
   }
 
-  if (state.gameOver && combatEvents.length === 0 && eventQueue.length === 0) {
+  if (state?.gameOver && combatEvents.length === 0 && eventQueue.length === 0) {
     goToGameOver();
   }
 }
 
 // ---- Finance ----
-function handleDeposit(amount) {
+function handleDeposit(amount: number): void {
+  if (!state) return;
   const r = depositBank(state, amount);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   renderGame();
 }
-function handleWithdraw(amount) {
+function handleWithdraw(amount: number): void {
+  if (!state) return;
   const r = withdrawBank(state, amount);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   renderGame();
 }
-function handlePayDebt(amount) {
+function handlePayDebt(amount: number): void {
+  if (!state) return;
   const r = payDebt(state, amount);
   if (r.success) { showToast(toastContainer, r.message, 'success'); if (state.debt <= 0) pulse(hud); }
   else showToast(toastContainer, r.message, 'error');
@@ -309,19 +326,22 @@ function handlePayDebt(amount) {
 }
 
 // ---- Shop ----
-function handleBuyWeapon(weaponId) {
+function handleBuyWeapon(weaponId: string): void {
+  if (!state) return;
   const r = buyWeapon(state, weaponId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playBuy();
   renderGame();
 }
-function handleBuyProperty(propertyId) {
+function handleBuyProperty(propertyId: string): void {
+  if (!state) return;
   const r = buyProperty(state, propertyId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playBuy();
   renderGame();
 }
-function handleBuyItem(itemId) {
+function handleBuyItem(itemId: string): void {
+  if (!state) return;
   const item = CITY_ITEMS.find(i => i.id === itemId);
   if (!item) return;
   const r = applyCityItem(state, item);
@@ -331,31 +351,36 @@ function handleBuyItem(itemId) {
 }
 
 // ---- Plugs / Team ----
-function handleAutoAssign() {
+function handleAutoAssign(): void {
+  if (!state) return;
   const r = autoAssignPlugs(state);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   renderGame();
 }
-function handleHirePlug(plugTypeId) {
+function handleHirePlug(plugTypeId: string): void {
+  if (!state) return;
   const r = hirePlug(state, plugTypeId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   renderGame();
 }
-function handleCollectPlug(plugId) {
+function handleCollectPlug(plugId: string): void {
+  if (!state) return;
   const r = collectFromPlug(state, plugId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playSell();
   renderGame();
 }
-function handleHuntPlug(plugId) {
+function handleHuntPlug(plugId: string): void {
+  if (!state) return;
   const r = huntPlug(state, plugId);
   showToast(toastContainer, r.message, r.success ? 'warning' : 'error');
   renderGame();
 }
-function handleAssignPlug(plugId) {
+function handleAssignPlug(plugId: string): void {
+  if (!state) return;
   renderAssignPlugOverlay(eventOverlay, state, plugId, {
     onConfirmAssign: (pid, drugId, qty) => {
-      const r = assignDrugsToPlug(state, pid, drugId, qty);
+      const r = assignDrugsToPlug(state!, pid, drugId, qty);
       showToast(toastContainer, r.message, r.success ? 'success' : 'error');
       animateEventOut(eventOverlay, eventModal);
       renderGame();
@@ -371,7 +396,8 @@ function handleAssignPlug(plugId) {
 }
 
 // ---- NPC Dealers ----
-function handleDealerInteract(dealerId, action) {
+function handleDealerInteract(dealerId: string, action: string): void {
+  if (!state) return;
   const r = interactDealer(state, dealerId, action);
   if (r.combat) {
     showToast(toastContainer, r.message, 'warning');
@@ -388,20 +414,22 @@ function handleDealerInteract(dealerId, action) {
       <button class="btn btn-primary" id="btn-dismiss-event">Close</button>
     `;
     animateEventIn(eventOverlay, eventModal);
-    modal.querySelector('#btn-dismiss-event').addEventListener('click', () => {
+    modal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => {
       animateEventOut(eventOverlay, eventModal);
     }, { once: true });
   }
 }
 
-function handlePayTribute(dealerId) {
+function handlePayTribute(dealerId: string): void {
+  if (!state) return;
   const r = payTribute(state, dealerId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playBuy();
   renderGame();
 }
 
-function handleBulkDeal(dealerId) {
+function handleBulkDeal(dealerId: string): void {
+  if (!state) return;
   const dealer = NPC_DEALERS.find(d => d.id === dealerId);
   if (!dealer) return;
   // Show bulk deal overlay with the dealer's specialty drug
@@ -432,8 +460,8 @@ function handleBulkDeal(dealerId) {
   animateEventIn(eventOverlay, eventModal);
 
   modal.querySelector('#bulk-buy')?.addEventListener('click', () => {
-    const qty = parseInt(modal.querySelector('#bulk-qty').value) || 1;
-    const r = bulkDeal(state, dealerId, dealer.specialDrug, qty, 'buy');
+    const qty = parseInt((modal.querySelector('#bulk-qty') as HTMLInputElement).value) || 1;
+    const r = bulkDeal(state!, dealerId, dealer.specialDrug, qty, 'buy');
     showToast(toastContainer, r.message, r.success ? 'success' : 'error');
     if (r.success) playBuy();
     animateEventOut(eventOverlay, eventModal);
@@ -441,8 +469,8 @@ function handleBulkDeal(dealerId) {
   }, { once: true });
 
   modal.querySelector('#bulk-sell')?.addEventListener('click', () => {
-    const qty = parseInt(modal.querySelector('#bulk-qty').value) || 1;
-    const r = bulkDeal(state, dealerId, dealer.specialDrug, qty, 'sell');
+    const qty = parseInt((modal.querySelector('#bulk-qty') as HTMLInputElement).value) || 1;
+    const r = bulkDeal(state!, dealerId, dealer.specialDrug, qty, 'sell');
     showToast(toastContainer, r.message, r.success ? 'success' : 'error');
     if (r.success) playSell();
     animateEventOut(eventOverlay, eventModal);
@@ -455,27 +483,29 @@ function handleBulkDeal(dealerId) {
 }
 
 // ---- Loan ----
-function handleBorrowLoan(amount) {
+function handleBorrowLoan(amount: number): void {
+  if (!state) return;
   const r = borrowLoan(state, amount);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   renderGame();
 }
 
 // ---- Combat ----
-function showCombat() {
-  if (!state.combat) return;
+function showCombat(): void {
+  if (!state?.combat) return;
   playAlert();
   renderCombat(eventOverlay, state);
   animateEventIn(eventOverlay, eventModal);
   bindCombatButtons();
 }
 
-function bindCombatButtons() {
+function bindCombatButtons(): void {
   const fightBtn = eventModal.querySelector('#combat-fight');
   const runBtn = eventModal.querySelector('#combat-run');
   const bribeBtn = eventModal.querySelector('#combat-bribe');
 
-  const handleAction = (action) => {
+  const handleAction = (action: string): void => {
+    if (!state) return;
     const result = combatAction(state, action);
     if (!result) return;
 
@@ -508,17 +538,17 @@ function bindCombatButtons() {
         </div>
         <button class="btn btn-primary" id="btn-dismiss-event">Continue</button>
       `;
-      modal.querySelector('#btn-dismiss-event').addEventListener('click', async () => {
+      modal.querySelector('#btn-dismiss-event')?.addEventListener('click', async () => {
         await animateEventOut(eventOverlay, eventModal);
         renderGame();
-        if (state.gameOver) { goToGameOver(); return; }
+        if (state?.gameOver) { goToGameOver(); return; }
         if (eventQueue.length > 0) processEventQueue();
       }, { once: true });
     } else if (result.result === 'continue') {
       // Still fighting
       renderCombat(eventOverlay, state);
       bindCombatButtons();
-      if (state.gameOver) {
+      if (state?.gameOver) {
         // Dead
         setTimeout(async () => {
           await animateEventOut(eventOverlay, eventModal);
@@ -534,11 +564,11 @@ function bindCombatButtons() {
 }
 
 // ---- Event Queue ----
-function processEventQueue(onAllDone) {
+function processEventQueue(onAllDone?: () => void): void {
   if (processingEvent || eventQueue.length === 0) { if (onAllDone) onAllDone(); return; }
   processingEvent = true;
 
-  const event = eventQueue.shift();
+  const event = eventQueue.shift()!;
   playAlert();
   renderEvent(eventOverlay, event);
   animateEventIn(eventOverlay, eventModal);
@@ -549,7 +579,7 @@ function processEventQueue(onAllDone) {
       await animateEventOut(eventOverlay, eventModal);
       processingEvent = false;
       renderGame();
-      if (state.gameOver) { eventQueue = []; goToGameOver(); return; }
+      if (state?.gameOver) { eventQueue = []; goToGameOver(); return; }
       if (eventQueue.length > 0) processEventQueue(onAllDone);
       else if (onAllDone) onAllDone();
     }, { once: true });

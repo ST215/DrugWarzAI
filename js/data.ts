@@ -2,7 +2,9 @@
 // DRUG WARZ - Game Data
 // ============================================
 
-export const DRUGS = [
+import type { Drug, Location, Weapon, Property, CityItem, PlugType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection } from './types.ts';
+
+export const DRUGS: readonly Drug[] = [
   {
     id: 'weed',
     name: 'Weed',
@@ -137,7 +139,7 @@ export const DRUGS = [
   },
 ];
 
-export const LOCATIONS = [
+export const LOCATIONS: readonly Location[] = [
   // ---- USA ----
   {
     id: 'miami',
@@ -337,7 +339,7 @@ export const LOCATIONS = [
 ];
 
 // ---- WEAPONS ----
-export const WEAPONS = [
+export const WEAPONS: readonly Weapon[] = [
   { id: 'fists', name: 'Fists', emoji: '👊', damage: 5, accuracy: 0.6, price: 0, description: 'Your bare hands.' },
   { id: 'knife', name: 'Switchblade', emoji: '🔪', damage: 12, accuracy: 0.7, price: 500, description: 'Close range. Quiet.' },
   { id: 'bat', name: 'Baseball Bat', emoji: '🏏', damage: 18, accuracy: 0.75, price: 800, description: 'Louisville slugger.' },
@@ -349,7 +351,7 @@ export const WEAPONS = [
 ];
 
 // ---- STASH HOUSES & CITY PURCHASES ----
-export const PROPERTIES = [
+export const PROPERTIES: readonly Property[] = [
   {
     id: 'stash_small',
     name: 'Storage Locker',
@@ -397,7 +399,7 @@ export const PROPERTIES = [
   },
 ];
 
-export const CITY_ITEMS = [
+export const CITY_ITEMS: readonly CityItem[] = [
   { id: 'armor', name: 'Body Armor', emoji: '🦺', price: 3000, effect: 'armor', value: 30, description: 'Absorbs 30 damage before breaking.' },
   { id: 'burner', name: 'Burner Phone', emoji: '📱', price: 1000, effect: 'heat_reduce', value: 10, description: 'Reduces federal heat by 10.' },
   { id: 'bribe_kit', name: 'Bribe Kit', emoji: '💰', price: 5000, effect: 'bribe_discount', value: 0.5, description: 'Police bribes cost 50% less.' },
@@ -407,7 +409,7 @@ export const CITY_ITEMS = [
 ];
 
 // ---- PLUGS / UNDERLINGS ----
-export const PLUG_TYPES = [
+export const PLUG_TYPES: readonly PlugType[] = [
   {
     id: 'runner',
     name: 'Street Runner',
@@ -447,7 +449,7 @@ export const PLUG_TYPES = [
 ];
 
 // ---- COMBAT ENCOUNTERS ----
-export const ENCOUNTER_TYPES = [
+export const ENCOUNTER_TYPES: readonly EncounterType[] = [
   {
     id: 'police_chase',
     name: 'Police Chase',
@@ -540,7 +542,7 @@ export const ENCOUNTER_TYPES = [
 ];
 
 // ---- RANDOM EVENTS (non-combat) ----
-export const RANDOM_EVENTS = [
+export const RANDOM_EVENTS: readonly RandomEvent[] = [
   {
     id: 'price_spike',
     type: 'price',
@@ -719,7 +721,7 @@ export const RANDOM_EVENTS = [
   },
 ];
 
-export const GOVERNMENT_STRIKE_EVENTS = [
+export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
   {
     id: 'military_strike',
     title: '🚨 MILITARY STRIKE 🚨',
@@ -755,7 +757,7 @@ export const GOVERNMENT_STRIKE_EVENTS = [
 ];
 
 // ---- NPC DEALERS (Major dealers at specific locations) ----
-export const NPC_DEALERS = [
+export const NPC_DEALERS: readonly NpcDealer[] = [
   {
     id: 'escobar',
     name: 'Don Pablo',
@@ -886,7 +888,7 @@ export const NPC_DEALERS = [
   },
 ];
 
-export const LOAN_SHARK = {
+export const LOAN_SHARK: LoanShark = {
   initialDebt: 5500,
   interestRate: 0.10,
   warningThreshold: 10000,
@@ -906,7 +908,7 @@ export const LOAN_SHARK = {
 };
 
 // ---- FLAVOR MESSAGES ----
-export const FLAVOR_MESSAGES = {
+export const FLAVOR_MESSAGES: FlavorMessages = {
   buy: {
     cocaine: [
       (qty, cost, city) => `Copped ${qty} bricks of pure snow in ${city} for $${cost.toLocaleString()}. The cartel's finest.`,
@@ -1072,7 +1074,7 @@ export const FLAVOR_MESSAGES = {
 };
 
 // ---- LOCATION COORDINATES (normalized 0-100 grid for travel map) ----
-export const LOCATION_COORDS = {
+export const LOCATION_COORDS: Record<string, { x: number; y: number }> = {
   // USA
   miami:    { x: 30, y: 55 },
   nyc:      { x: 32, y: 35 },
@@ -1100,7 +1102,7 @@ export const LOCATION_COORDS = {
 };
 
 // ---- WEALTH-SCALING EVENTS ("Mo Money Mo Problems") ----
-export const WEALTH_EVENTS = [
+export const WEALTH_EVENTS: readonly WealthEvent[] = [
   // $50K+ tier
   {
     id: 'lawyer_fees',
@@ -1196,7 +1198,7 @@ export const WEALTH_EVENTS = [
   },
 ];
 
-export const GAME_CONFIG = {
+export const GAME_CONFIG: Record<string, GameModeConfig> = {
   classic: {
     maxDays: 30,
     startingCash: 2000,
@@ -1213,7 +1215,7 @@ export const GAME_CONFIG = {
   },
 };
 
-export const TECH_STACK = [
+export const TECH_STACK: readonly TechStackItem[] = [
   { name: 'Vanilla JavaScript (ES Modules)', description: 'Zero framework overhead. Pure ES2024+ with native module system.', icon: '⚡' },
   { name: 'anime.js v4', description: 'Lightweight animation engine for smooth UI transitions and effects.', icon: '🎬' },
   { name: 'CSS3 Custom Properties', description: 'Dynamic theming with CSS variables, grid, flexbox, and keyframe animations.', icon: '🎨' },
@@ -1223,7 +1225,7 @@ export const TECH_STACK = [
   { name: 'Responsive CSS', description: 'Fluid typography and layouts that work on all viewports.', icon: '📱' },
 ];
 
-export const HELP_SECTIONS = [
+export const HELP_SECTIONS: readonly HelpSection[] = [
   {
     title: 'How to Play',
     content: `You're a drug dealer trying to make as much money as possible. Buy drugs cheap in one city, travel to another, and sell them for a profit. Pay off your debt, avoid the law, and build your empire.`,

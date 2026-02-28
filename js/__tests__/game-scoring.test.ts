@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { saveGame, loadGame, deleteSave, getHighScores, addHighScore } from '../../js/game.js';
-import { createTestState } from './helpers/state-factory.js';
-import { mockRandomFixed } from './helpers/mock-random.js';
+import { saveGame, loadGame, deleteSave, getHighScores, addHighScore } from '../../js/game.ts';
+import { createTestState } from './helpers/state-factory.ts';
+import { mockRandomFixed } from './helpers/mock-random.ts';
 
 // Mock localStorage
 const storage: Record<string, string> = {};

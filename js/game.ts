@@ -16,21 +16,23 @@ import {
   GAME_CONFIG,
   FLAVOR_MESSAGES,
   WEALTH_EVENTS,
-} from './data.js';
+} from './data.ts';
+
+import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry } from './types.ts';
 
 // ---- Utility ----
-function rand(min, max) {
+function rand(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
-function pick(arr) {
+function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
-function clamp(val, min, max) {
+function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function getFlavorMessage(category, key, ...args) {
-  const cat = FLAVOR_MESSAGES[category];
+function getFlavorMessage(category: string, key: string, ...args: unknown[]): string | null {
+  const cat = (FLAVOR_MESSAGES as unknown as Record<string, Record<string, ((...a: any[]) => string)[]>>)[category];
   if (!cat) return null;
   const templates = cat[key] || cat._default;
   if (!templates || templates.length === 0) return null;
@@ -38,14 +40,14 @@ function getFlavorMessage(category, key, ...args) {
 }
 
 // ---- State Factory ----
-export function createGameState(mode = 'classic') {
+export function createGameState(mode: string = 'classic'): GameState {
   const config = GAME_CONFIG[mode];
   const startLocation = LOCATIONS.find(l => l.id === 'atlanta') || pick(LOCATIONS.filter(l => l.region === 'usa'));
   const prices = generatePrices(startLocation);
   const purity = generatePurity(startLocation);
 
   return {
-    mode,
+    mode: mode as 'classic' | 'endless',
     day: 1,
     maxDays: config.maxDays,
     cash: config.startingCash,
@@ -115,8 +117,8 @@ export function createGameState(mode = 'classic') {
 }
 
 // ---- Price Generation ----
-export function generatePrices(location) {
-  const prices = {};
+export function generatePrices(location: Location): Record<string, number> {
+  const prices: Record<string, number> = {};
   for (const drug of DRUGS) {
     let base = rand(drug.minPrice, drug.maxPrice);
     const mod = location.priceModifiers?.[drug.id];
@@ -129,15 +131,15 @@ export function generatePrices(location) {
 }
 
 // ---- Inventory Helpers ----
-export function getInventoryCount(state) {
+export function getInventoryCount(state: GameState) {
   return Object.values(state.inventory).reduce((sum, qty) => sum + qty, 0);
 }
 
-export function getInventorySpace(state) {
+export function getInventorySpace(state: GameState) {
   return state.inventorySize - getInventoryCount(state);
 }
 
-export function getInventoryValue(state) {
+export function getInventoryValue(state: GameState) {
   let total = 0;
   for (const [drugId, qty] of Object.entries(state.inventory)) {
     total += (state.prices[drugId] || 0) * qty;
@@ -145,13 +147,13 @@ export function getInventoryValue(state) {
   return total;
 }
 
-export function getNetWorth(state) {
+export function getNetWorth(state: GameState) {
   return state.cash + state.bank + getInventoryValue(state) - state.debt;
 }
 
 // ---- Property Helpers ----
-export function getOwnedProperties(state) {
-  const all = [];
+export function getOwnedProperties(state: GameState) {
+  const all: OwnedProperty[] = [];
   for (const [locId, propIds] of Object.entries(state.properties)) {
     for (const propId of propIds) {
       const prop = PROPERTIES.find(p => p.id === propId);
@@ -161,16 +163,16 @@ export function getOwnedProperties(state) {
   return all;
 }
 
-export function getDailyPropertyIncome(state) {
+export function getDailyPropertyIncome(state: GameState) {
   return getOwnedProperties(state).reduce((sum, p) => sum + p.incomePerDay, 0);
 }
 
-export function getTotalStorageBonus(state) {
+export function getTotalStorageBonus(state: GameState) {
   return getOwnedProperties(state).reduce((sum, p) => sum + p.storageBonus, 0);
 }
 
 // ---- Actions: Buy/Sell ----
-export function buyDrug(state, drugId, quantity) {
+export function buyDrug(state: GameState, drugId: string, quantity: number) {
   const price = state.prices[drugId];
   // Territory discount
   const territory = state.territories?.[state.location.id];
@@ -204,7 +206,7 @@ export function buyDrug(state, drugId, quantity) {
   return { success: true, message: `Bought ${quantity} ${drugName} for $${totalCost.toLocaleString()}`, flavorMessage };
 }
 
-export function sellDrug(state, drugId, quantity) {
+export function sellDrug(state: GameState, drugId: string, quantity: number) {
   const owned = state.inventory[drugId] || 0;
   if (quantity > owned) return { success: false, message: "You don't have that much!" };
 
@@ -247,7 +249,7 @@ export function sellDrug(state, drugId, quantity) {
 }
 
 // ---- Actions: Finance ----
-export function payDebt(state, amount) {
+export function payDebt(state: GameState, amount: number) {
   const payment = Math.min(amount, state.cash, state.debt);
   if (payment <= 0) return { success: false, message: 'Nothing to pay!' };
   state.cash -= payment;
@@ -265,7 +267,7 @@ export function payDebt(state, amount) {
 }
 
 // ---- Actions: Borrow Loan ----
-export function borrowLoan(state, amount) {
+export function borrowLoan(state: GameState, amount: number) {
   if (state.debt > 0) return { success: false, message: 'Pay off your current debt first!' };
   const tier = LOAN_SHARK.loanTiers.find(t => t.amount === amount);
   if (!tier) return { success: false, message: 'Invalid loan amount.' };
@@ -285,7 +287,7 @@ export function borrowLoan(state, amount) {
   return { success: true, message: `Borrowed $${tier.amount.toLocaleString()} at ${Math.round(tier.interestRate * 100)}% daily interest. Don't be late.` };
 }
 
-export function depositBank(state, amount) {
+export function depositBank(state: GameState, amount: number) {
   const deposit = Math.min(amount, state.cash);
   if (deposit <= 0) return { success: false, message: 'No cash to deposit!' };
   state.cash -= deposit;
@@ -293,7 +295,7 @@ export function depositBank(state, amount) {
   return { success: true, message: `Deposited $${deposit.toLocaleString()}.` };
 }
 
-export function withdrawBank(state, amount) {
+export function withdrawBank(state: GameState, amount: number) {
   const withdrawal = Math.min(amount, state.bank);
   if (withdrawal <= 0) return { success: false, message: 'Nothing in the bank!' };
   state.bank -= withdrawal;
@@ -302,7 +304,7 @@ export function withdrawBank(state, amount) {
 }
 
 // ---- Actions: Buy Weapon ----
-export function buyWeapon(state, weaponId) {
+export function buyWeapon(state: GameState, weaponId: string) {
   const weapon = WEAPONS.find(w => w.id === weaponId);
   if (!weapon) return { success: false, message: 'Weapon not found.' };
   if (weapon.price > state.cash) return { success: false, message: 'Not enough cash!' };
@@ -313,7 +315,7 @@ export function buyWeapon(state, weaponId) {
 }
 
 // ---- Actions: Buy Property ----
-export function buyProperty(state, propertyId) {
+export function buyProperty(state: GameState, propertyId: string) {
   const prop = PROPERTIES.find(p => p.id === propertyId);
   if (!prop) return { success: false, message: 'Property not found.' };
   if (prop.price > state.cash) return { success: false, message: 'Not enough cash!' };
@@ -334,14 +336,13 @@ export function buyProperty(state, propertyId) {
 }
 
 // ---- Actions: Buy City Item ----
-export function buyCityItem(state, itemId) {
-  const { CITY_ITEMS } = require('./data.js');
-  // Import workaround - we'll use a direct import at top level instead
+export function buyCityItem(state: GameState, itemId: string) {
+  // Deprecated: use applyCityItem instead
   return { success: false, message: 'Not implemented' };
 }
 
 // Standalone function for city items
-export function applyCityItem(state, item) {
+export function applyCityItem(state: GameState, item: CityItem) {
   if (item.price > state.cash) return { success: false, message: 'Not enough cash!' };
   state.cash -= item.price;
 
@@ -351,9 +352,9 @@ export function applyCityItem(state, item) {
       return { success: true, message: `${item.name} equipped! Armor: ${state.armor}` };
     case 'heat_reduce': {
       // 3-day cooldown per item
-      const cooldownKey = `lastHeatReduce_${item.id}`;
-      if (state[cooldownKey] && (state.day - state[cooldownKey]) < 3) {
-        const daysLeft = 3 - (state.day - state[cooldownKey]);
+      const cooldownKey = `lastHeatReduce_${item.id}` as keyof GameState;
+      if ((state[cooldownKey] as number | undefined) && (state.day - (state[cooldownKey] as number)) < 3) {
+        const daysLeft = 3 - (state.day - (state[cooldownKey] as number));
         return { success: false, message: `${item.name} on cooldown. Available in ${daysLeft} day${daysLeft > 1 ? 's' : ''}.` };
       }
       // Diminishing returns — each use is 15% less effective (min 30%)
@@ -362,7 +363,7 @@ export function applyCityItem(state, item) {
       const effectiveReduction = Math.round(item.value * factor);
       state.fentanylHeat = clamp(state.fentanylHeat - effectiveReduction, 0, 100);
       state.heatReduceUses++;
-      state[cooldownKey] = state.day;
+      (state as unknown as Record<string, unknown>)[cooldownKey] = state.day;
       const dimMsg = factor < 1 ? ' (Diminishing returns)' : '';
       return { success: true, message: `${item.name} used! Heat reduced by ${effectiveReduction}.${dimMsg}` };
     }
@@ -382,7 +383,7 @@ export function applyCityItem(state, item) {
 }
 
 // ---- Actions: Hire Plug ----
-export function hirePlug(state, plugTypeId) {
+export function hirePlug(state: GameState, plugTypeId: string) {
   const plugType = PLUG_TYPES.find(p => p.id === plugTypeId);
   if (!plugType) return { success: false, message: 'Invalid plug type.' };
   if (plugType.hireCost > state.cash) return { success: false, message: 'Not enough cash to hire!' };
@@ -402,7 +403,7 @@ export function hirePlug(state, plugTypeId) {
   return { success: true, message: `Hired ${plugType.name}. Put them to work.` };
 }
 
-export function assignDrugsToPlug(state, plugId, drugId, qty) {
+export function assignDrugsToPlug(state: GameState, plugId: string, drugId: string, qty: number) {
   const plug = state.plugs.find(p => p.id === plugId);
   if (!plug) return { success: false, message: 'Plug not found.' };
   if (plug.status !== 'idle') return { success: false, message: `This plug is ${plug.status}.` };
@@ -432,7 +433,7 @@ export function assignDrugsToPlug(state, plugId, drugId, qty) {
 }
 
 // ---- Auto-Assign: distribute inventory evenly among idle plugs ----
-export function autoAssignPlugs(state) {
+export function autoAssignPlugs(state: GameState) {
   const idlePlugs = state.plugs.filter(p => p.status === 'idle');
   if (idlePlugs.length === 0) return { success: false, message: 'No idle crew members.' };
 
@@ -473,7 +474,7 @@ export function autoAssignPlugs(state) {
   return { success: true, message: `Auto-assigned product to ${assigned} crew member${assigned > 1 ? 's' : ''}.` };
 }
 
-export function collectFromPlug(state, plugId) {
+export function collectFromPlug(state: GameState, plugId: string) {
   const plug = state.plugs.find(p => p.id === plugId);
   if (!plug) return { success: false, message: 'Plug not found.' };
   if (plug.earnings <= 0) return { success: false, message: 'Nothing to collect.' };
@@ -491,7 +492,7 @@ export function collectFromPlug(state, plugId) {
 }
 
 // ---- Hunt Down Fled Plug ----
-export function huntPlug(state, plugId) {
+export function huntPlug(state: GameState, plugId: string) {
   const plug = state.plugs.find(p => p.id === plugId);
   if (!plug || plug.status !== 'fled' || !plug.huntAvailable) {
     return { success: false, message: 'Cannot hunt this person.' };
@@ -527,8 +528,8 @@ export function huntPlug(state, plugId) {
 }
 
 // ---- Plug Processing (per day) ----
-function processPlugs(state) {
-  const messages = [];
+function processPlugs(state: GameState): GameEvent[] {
+  const messages: GameEvent[] = [];
 
   for (const plug of state.plugs) {
     if (plug.status !== 'working' || !plug.drugId || plug.drugQty <= 0) continue;
@@ -589,7 +590,7 @@ function processPlugs(state) {
 }
 
 // ---- NPC Dealer Interactions ----
-export function interactDealer(state, dealerId, action) {
+export function interactDealer(state: GameState, dealerId: string, action: string) {
   const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
@@ -627,7 +628,7 @@ export function interactDealer(state, dealerId, action) {
   return { success: false, message: 'Unknown action.' };
 }
 
-export function payTribute(state, dealerId, amount) {
+export function payTribute(state: GameState, dealerId: string, amount?: number) {
   const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
@@ -640,7 +641,7 @@ export function payTribute(state, dealerId, amount) {
   return { success: true, message: `Paid ${money(cost)} tribute to ${dealerData.name}. You're now allied.` };
 }
 
-export function bulkDeal(state, dealerId, drugId, qty, action) {
+export function bulkDeal(state: GameState, dealerId: string, drugId: string, qty: number, action: string) {
   const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
@@ -693,10 +694,10 @@ export function bulkDeal(state, dealerId, drugId, qty, action) {
   return { success: false, message: 'Unknown action.' };
 }
 
-function money(n) { return '$' + Math.round(n).toLocaleString(); }
+function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
 
 // ---- Travel ----
-export function travel(state, locationId) {
+export function travel(state: GameState, locationId: string) {
   const newLocation = LOCATIONS.find(l => l.id === locationId);
   if (!newLocation || newLocation.id === state.location.id) {
     return { success: false, events: [] };
@@ -791,7 +792,7 @@ export function travel(state, locationId) {
 }
 
 // ---- Stay the Night (same city, advance day) ----
-export function stayNight(state) {
+export function stayNight(state: GameState) {
   state.day += 1;
 
   // Stats tracking
@@ -862,7 +863,7 @@ export function stayNight(state) {
 }
 
 // ---- Combat ----
-function checkCombatEncounter(state) {
+function checkCombatEncounter(state: GameState): GameEvent | null {
   const loc = state.location;
   const encounterChance = loc.dangerLevel * 0.04; // 4% per danger level
 
@@ -897,7 +898,7 @@ function checkCombatEncounter(state) {
   };
 }
 
-export function combatAction(state, action) {
+export function combatAction(state: GameState, action: string) {
   if (!state.combat || state.combat.resolved) return null;
 
   const combat = state.combat;
@@ -1020,8 +1021,8 @@ export function combatAction(state, action) {
 }
 
 // ---- Event Processing ----
-function processEvents(state) {
-  const triggered = [];
+function processEvents(state: GameState): GameEvent[] {
+  const triggered: GameEvent[] = [];
 
   // Government strike (fentanyl heat) - only OUTSIDE the US
   if (state.location.region !== 'usa' && state.fentanylHeat >= 70 && Math.random() < (state.fentanylHeat / 100)) {
@@ -1073,7 +1074,7 @@ function processEvents(state) {
   return triggered;
 }
 
-function applyGovernmentStrike(state, strike) {
+function applyGovernmentStrike(state: GameState, strike: GovernmentStrikeEvent): void {
   delete state.inventory['fentanyl'];
   const cashLost = Math.round(state.cash * strike.cashLoss);
   state.cash -= cashLost;
@@ -1082,25 +1083,25 @@ function applyGovernmentStrike(state, strike) {
   state.eventsLog.push({ day: state.day, event: strike.title, cashLost, healthLost: strike.healthLoss });
 }
 
-export function applyRandomEvent(state, event) {
-  const result = { type: event.type, title: event.title, details: [] };
+export function applyRandomEvent(state: GameState, event: RandomEvent) {
+  const result: { type: string; title: string; message: string; details: string[] } = { type: event.type, title: event.title, message: '', details: [] };
 
   switch (event.effect) {
     case 'price_multiply': {
       let targetDrug;
       if (event.targetDrugs) {
-        targetDrug = DRUGS.find(d => d.id === pick(event.targetDrugs));
+        targetDrug = DRUGS.find(d => d.id === pick(event.targetDrugs!))!
       } else if (event.targetCategory) {
         targetDrug = pick(DRUGS.filter(d => d.category === event.targetCategory));
       } else {
         targetDrug = pick(DRUGS);
       }
-      state.prices[targetDrug.id] = Math.round(state.prices[targetDrug.id] * event.multiplier);
-      result.message = event.getMessage(targetDrug);
+      state.prices[targetDrug!.id] = Math.round(state.prices[targetDrug!.id] * event.multiplier!);
+      result.message = event.getMessage!(targetDrug);
       break;
     }
     case 'reveal_prices': {
-      result.message = event.message;
+      result.message = event.message!;
       const otherLocs = LOCATIONS.filter(l => l.id !== state.location.id);
       const tipLoc = pick(otherLocs);
       const tipPrices = generatePrices(tipLoc);
@@ -1116,42 +1117,42 @@ export function applyRandomEvent(state, event) {
       const space = getInventorySpace(state);
       if (space <= 0) return null;
       const freeDrug = pick(DRUGS.filter(d => d.category !== 'extreme'));
-      const qty = clamp(rand(event.amount.min, event.amount.max), 1, space);
+      const qty = clamp(rand((event.amount as { min: number; max: number }).min, (event.amount as { min: number; max: number }).max), 1, space);
       state.inventory[freeDrug.id] = (state.inventory[freeDrug.id] || 0) + qty;
-      result.message = event.getMessage(freeDrug);
+      result.message = event.getMessage!(freeDrug);
       result.details.push(`+${qty} ${freeDrug.name}`);
       break;
     }
     case 'free_cash': {
-      const amount = rand(event.amount.min, event.amount.max);
+      const amount = rand((event.amount as { min: number; max: number }).min, (event.amount as { min: number; max: number }).max);
       state.cash += amount;
-      result.message = `${event.message} +$${amount.toLocaleString()}!`;
+      result.message = `${event.message!} +$${amount.toLocaleString()}!`;
       break;
     }
     case 'expand_inventory': {
-      state.inventorySize += event.amount;
-      result.message = event.message;
+      state.inventorySize += event.amount as number;
+      result.message = event.message!;
       result.details.push(`Inventory expanded to ${state.inventorySize} slots!`);
       break;
     }
     case 'heat_bump': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.value, 0, 100);
-      result.message = event.message;
-      result.details.push(`Federal heat +${event.value}`);
+      state.fentanylHeat = clamp(state.fentanylHeat + event.value!, 0, 100);
+      result.message = event.message!;
+      result.details.push(`Federal heat +${event.value!}`);
       break;
     }
     case 'heat_reduce': {
-      state.fentanylHeat = clamp(state.fentanylHeat - event.value, 0, 100);
-      result.message = event.message;
-      result.details.push(`Federal heat -${event.value}`);
+      state.fentanylHeat = clamp(state.fentanylHeat - event.value!, 0, 100);
+      result.message = event.message!;
+      result.details.push(`Federal heat -${event.value!}`);
       break;
     }
     case 'lose_specific_drug': {
-      const drugId = event.targetDrug;
+      const drugId = event.targetDrug!;
       const owned = state.inventory[drugId] || 0;
       if (owned <= 0) return null;
       delete state.inventory[drugId];
-      result.message = event.message;
+      result.message = event.message!;
       result.details.push(`Lost ${owned} ${getDrugName(drugId)}.`);
       break;
     }
@@ -1164,20 +1165,19 @@ export function applyRandomEvent(state, event) {
 }
 
 // ---- Wealth Event Application ----
-export function applyWealthEvent(state, event) {
-  const result = { type: 'wealth_event', title: event.title, details: [] };
-  result.message = event.message;
+export function applyWealthEvent(state: GameState, event: WealthEvent) {
+  const result: { type: string; title: string; message: string; details: string[] } = { type: 'wealth_event', title: event.title, message: event.message, details: [] };
 
   switch (event.effect) {
     case 'cash_drain': {
-      let drain = Math.round(state.cash * event.drainPct);
+      let drain = Math.round(state.cash * event.drainPct!);
       if (event.minDrain) drain = Math.max(drain, Math.min(event.minDrain, state.cash));
       state.cash = Math.max(0, state.cash - drain);
       result.details.push(`Lost $${drain.toLocaleString()} cash.`);
       break;
     }
     case 'bank_drain': {
-      const drain = Math.round(state.bank * event.drainPct);
+      const drain = Math.round(state.bank * event.drainPct!);
       state.bank = Math.max(0, state.bank - drain);
       result.details.push(`$${drain.toLocaleString()} frozen from bank account.`);
       break;
@@ -1188,7 +1188,7 @@ export function applyWealthEvent(state, event) {
       let totalLost = 0;
       for (const drugId of drugIds) {
         const qty = state.inventory[drugId];
-        const lose = Math.max(1, Math.round(qty * event.lossPct));
+        const lose = Math.max(1, Math.round(qty * event.lossPct!));
         state.inventory[drugId] -= lose;
         if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
         totalLost += lose;
@@ -1197,14 +1197,14 @@ export function applyWealthEvent(state, event) {
       break;
     }
     case 'heat_spike': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount, 0, 100);
-      result.details.push(`Federal heat +${event.heatAmount}.`);
+      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount!, 0, 100);
+      result.details.push(`Federal heat +${event.heatAmount!}.`);
       break;
     }
     case 'heat_spike_damage': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount, 0, 100);
-      state.health = clamp(state.health - event.healthLoss, 0, state.maxHealth);
-      result.details.push(`Federal heat +${event.heatAmount}. Lost ${event.healthLoss} HP from stress.`);
+      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount!, 0, 100);
+      state.health = clamp(state.health - event.healthLoss!, 0, state.maxHealth);
+      result.details.push(`Federal heat +${event.heatAmount!}. Lost ${event.healthLoss!} HP from stress.`);
       break;
     }
     case 'lose_property': {
@@ -1229,7 +1229,7 @@ export function applyWealthEvent(state, event) {
 }
 
 // ---- Scoring ----
-export function calculateScore(state) {
+export function calculateScore(state: GameState): number {
   const netWorth = getNetWorth(state);
   let score = Math.max(0, netWorth);
   if (state.debt <= 0) score += 5000;
@@ -1242,7 +1242,7 @@ export function calculateScore(state) {
 }
 
 // ---- Save/Load ----
-export function saveGame(state) {
+export function saveGame(state: GameState): boolean {
   try {
     const s = { ...state };
     // Store location as id for serialization
@@ -1252,11 +1252,11 @@ export function saveGame(state) {
   } catch { return false; }
 }
 
-export function loadGame() {
+export function loadGame(): GameState | null {
   try {
     const data = localStorage.getItem('drugwarz_save');
     if (!data) return null;
-    const state = JSON.parse(data);
+    const state = JSON.parse(data) as GameState;
     state.location = LOCATIONS.find(l => l.id === (state.locationId || state.location?.id)) || LOCATIONS[0];
     // Restore weapon object
     if (state.weapon?.id) state.weapon = WEAPONS.find(w => w.id === state.weapon.id) || WEAPONS[0];
@@ -1292,16 +1292,16 @@ export function loadGame() {
   } catch { return null; }
 }
 
-export function deleteSave() {
+export function deleteSave(): void {
   localStorage.removeItem('drugwarz_save');
 }
 
-export function getHighScores() {
+export function getHighScores(): HighScoreEntry[] {
   try { return JSON.parse(localStorage.getItem('drugwarz_highscores') || '[]'); }
   catch { return []; }
 }
 
-export function addHighScore(name, score, mode, days) {
+export function addHighScore(name: string, score: number, mode: string, days: number): HighScoreEntry[] {
   const scores = getHighScores();
   scores.push({ name, score, mode, days, date: new Date().toISOString() });
   scores.sort((a, b) => b.score - a.score);
@@ -1311,8 +1311,8 @@ export function addHighScore(name, score, mode, days) {
 }
 
 // ---- Purity System ----
-export function generatePurity(location) {
-  const purity = {};
+export function generatePurity(location: Location): Record<string, number> {
+  const purity: Record<string, number> = {};
   for (const drug of DRUGS) {
     const mod = location.priceModifiers?.[drug.id];
     let basePurity;
@@ -1331,13 +1331,13 @@ export function generatePurity(location) {
 }
 
 // ---- Cost Basis & Price Helpers ----
-export function getAvgCost(state, drugId) {
+export function getAvgCost(state: GameState, drugId: string) {
   const cb = state.costBasis?.[drugId];
   if (!cb || cb.totalQty <= 0) return 0;
   return cb.totalCost / cb.totalQty;
 }
 
-export function getPriceChange(state, drugId) {
+export function getPriceChange(state: GameState, drugId: string) {
   const history = state.priceHistory?.[drugId];
   if (!history || history.length === 0) return { change: 0, pct: 0 };
   const prev = history[history.length - 1];
@@ -1347,22 +1347,22 @@ export function getPriceChange(state, drugId) {
   return { change, pct };
 }
 
-export function getSessionHighLow(state, drugId) {
+export function getSessionHighLow(state: GameState, drugId: string) {
   const hl = state.sessionHighLow?.[drugId];
   if (!hl) return { high: state.prices[drugId], low: state.prices[drugId] };
   return hl;
 }
 
 // ---- Helpers ----
-function getDrugName(drugId) {
+function getDrugName(drugId: string): string {
   return DRUGS.find(d => d.id === drugId)?.name || drugId;
 }
 
-export function getDrugById(id) {
+export function getDrugById(id: string): Drug | undefined {
   return DRUGS.find(d => d.id === id);
 }
 
 const PLUG_NAMES = ['Rico', 'Slim', 'Dex', 'Mookie', 'T-Bone', 'Ghost', 'Viper', 'Ace', 'Blaze', 'Shadow', 'Smoke', 'Dice', 'Razor', 'Jinx', 'Cypher', 'Duke', 'Rook', 'Flint', 'Cruz', 'Nova'];
-function generatePlugName() {
+function generatePlugName(): string {
   return pick(PLUG_NAMES);
 }
