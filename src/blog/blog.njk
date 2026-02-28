@@ -1,0 +1,28 @@
+---
+layout: base.njk
+pageTitle: "Blog"
+pageDescription: "Development updates, release notes, and behind-the-scenes from Drug Warz AI."
+permalink: /blog/
+---
+
+<div class="page-content" style="max-width:760px;">
+  <header style="margin-bottom:2rem;">
+    <h1 style="font-size:clamp(1.8rem, 5vw, 2.5rem);font-weight:900;margin-bottom:0.5rem;">Blog</h1>
+    <p style="color:var(--text-muted);font-size:1rem;">Development updates, release notes, and behind-the-scenes.</p>
+  </header>
+
+  {% set posts = collections.blog %}
+  {% if posts.length %}
+  <div style="display:flex;flex-direction:column;gap:1.5rem;">
+    {% for post in posts %}
+    <a href="{{ post.url }}" style="display:block;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:1.25rem;text-decoration:none;transition:border-color 0.15s;">
+      <p style="color:var(--accent);font-size:0.8rem;font-weight:600;margin-bottom:0.25rem;">{{ post.date | dateReadable }}</p>
+      <h2 style="font-size:1.25rem;font-weight:700;color:var(--text);margin-bottom:0.5rem;">{{ post.data.pageTitle }}</h2>
+      <p style="color:var(--text-muted);font-size:0.9rem;line-height:1.5;">{{ post.data.pageDescription }}</p>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p style="color:var(--text-muted);">No posts yet. Stay tuned!</p>
+  {% endif %}
+</div>

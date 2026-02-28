@@ -29,6 +29,17 @@ module.exports = function (eleventyConfig) {
     }
   });
 
+  // Human-readable date filter for blog posts
+  eleventyConfig.addFilter('dateReadable', function (value) {
+    const d = value ? new Date(value) : new Date();
+    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  });
+
+  // Blog collection sorted by date descending
+  eleventyConfig.addCollection('blog', function (collectionApi) {
+    return collectionApi.getFilteredByGlob('src/blog/*.md').sort((a, b) => b.date - a.date);
+  });
+
   // Shortcode for i18n
   eleventyConfig.addShortcode('t', function (key) {
     const lang = this.ctx?.lang || 'en';

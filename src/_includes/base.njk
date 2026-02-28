@@ -112,6 +112,7 @@
         <a href="/{{ lang or '' }}">Home</a>
         <a href="/{{ (lang + '/') if lang else '' }}game/">Play</a>
         <a href="/{{ (lang + '/') if lang else '' }}history/">History</a>
+        <a href="/blog/">Blog</a>
         <div class="lang-switcher">
           {% for l in site.languages %}
           <a href="/{{ l }}{{ page.url | replace('/'+lang+'/', '/') if lang else page.url }}" {% if l == (lang or 'en') %}class="active"{% endif %}>{{ l | upper }}</a>
