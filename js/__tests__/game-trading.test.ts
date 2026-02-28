@@ -63,15 +63,15 @@ describe('buyDrug', () => {
   it('increases heat for fentanyl purchases (highest heat drug)', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'fentanyl', 3);
-    // fentanyl heat=15, so 3 * 15 = 45
-    expect(state.heat).toBe(45);
+    // sqrt scaling: ceil(sqrt(3)) * 10 = 2 * 10 = 20
+    expect(state.heat).toBe(20);
   });
 
   it('increases heat for all drugs based on category', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'weed', 5);
-    // weed heat=1, so 5 * 1 = 5
-    expect(state.heat).toBe(5);
+    // sqrt scaling: ceil(sqrt(5)) * 1 = 3 * 1 = 3
+    expect(state.heat).toBe(3);
   });
 
   it('adds to existing inventory quantity', () => {
@@ -160,18 +160,18 @@ describe('sellDrug', () => {
     expect(state.cash).toBe(2000 + 784);
   });
 
-  it('increases heat for fentanyl sales (1.25x multiplier)', () => {
+  it('increases heat for fentanyl sales (same as buy — no sell penalty)', () => {
     const state = createTestState({ inventory: { fentanyl: 2 } });
     sellDrug(state, 'fentanyl', 2);
-    // fentanyl heat=15, selling = round(2 * 15 * 1.25) = 38
-    expect(state.heat).toBe(38);
+    // sqrt scaling: ceil(sqrt(2)) * 10 = 2 * 10 = 20
+    expect(state.heat).toBe(20);
   });
 
   it('increases heat for all drug sales', () => {
     const state = createTestState({ inventory: { weed: 3 } });
     sellDrug(state, 'weed', 3);
-    // weed heat=1, selling = round(3 * 1 * 1.25) = 4
-    expect(state.heat).toBe(4);
+    // sqrt scaling: ceil(sqrt(3)) * 1 = 2 * 1 = 2
+    expect(state.heat).toBe(2);
   });
 
   it('updates highestCash when cash exceeds current highest', () => {

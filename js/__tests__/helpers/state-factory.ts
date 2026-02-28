@@ -36,11 +36,11 @@ export function createTestState(overrides: Record<string, any> = {}) {
     prices,
     purity,
     priceHistory: {},
-    weapon: WEAPONS[0], // fists
+    weapon: WEAPONS[1], // switchblade (starting weapon)
     ammo: 0,
     properties: {},
     totalPropertyIncome: 0,
-    plugs: [],
+    teammates: [],
     dealers: Object.fromEntries(
       NPC_DEALERS.map(d => [d.id, { status: 'neutral', lastInteraction: 0 }])
     ),
@@ -67,8 +67,16 @@ export function createTestState(overrides: Record<string, any> = {}) {
       combatsFled: 0,
       daysInCity: 0,
       wealthEventsTriggered: 0,
+      strikeRecords: [],
+      totalCooks: 0,
+      cookedDrugsProduced: 0,
+      cookDisasters: 0,
     },
     territories: {},
+    consignments: [],
+    cityDays: {},
+    loanGraceDays: 0,
+    priceTips: {},
     dealersKilled: 0,
     heatReduceUses: 0,
     combat: null,
@@ -78,6 +86,13 @@ export function createTestState(overrides: Record<string, any> = {}) {
     gameOver: false,
     gameOverReason: '',
     score: 0,
+    // Manufacturing
+    cookJobs: [],
+    precursorInventory: {},
+    labLevels: {},
+    cookedPurity: {},
+    totalCooks: 0,
+    precursorPrices: {},
   };
 
   return { ...state, ...overrides };

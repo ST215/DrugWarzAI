@@ -33,9 +33,9 @@ describe('buyWeapon', () => {
     expect(result.success).toBe(false);
   });
 
-  it('upgrades from fists to a better weapon', () => {
+  it('upgrades from switchblade to a better weapon', () => {
     const state = createTestState({ cash: 50000 });
-    expect(state.weapon.id).toBe('fists');
+    expect(state.weapon.id).toBe('knife');
     buyWeapon(state, 'ak47');
     expect(state.weapon.id).toBe('ak47');
     expect(state.weapon.damage).toBe(60);
@@ -48,10 +48,10 @@ describe('buyWeapon', () => {
     expect(state.ammo).toBe(12); // pistol ammoCapacity
   });
 
-  it('sets ammo to 0 for fists (no ammoCapacity)', () => {
+  it('sets ammo to 0 for switchblade (no ammoCapacity)', () => {
     const state = createTestState({ cash: 10000 });
-    // fists is WEAPONS[0] — has no ammoCapacity
-    expect(state.weapon.id).toBe('fists');
+    // switchblade is WEAPONS[1] — has no ammoCapacity
+    expect(state.weapon.id).toBe('knife');
     expect(state.ammo).toBe(0);
   });
 });
@@ -140,7 +140,7 @@ describe('applyCityItem', () => {
     expect(state.cash).toBe(4000);
   });
 
-  it('heat_reduce: 3-day cooldown per item', () => {
+  it('heat_reduce: 2-day cooldown per item', () => {
     const state = createTestState({ cash: 10000, heat: 50, day: 1 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
     applyCityItem(state, item as any);
@@ -150,13 +150,13 @@ describe('applyCityItem', () => {
     const result2 = applyCityItem(state, item as any);
     expect(result2.success).toBe(false);
 
-    // Day 3 — still on cooldown (< 3 days elapsed)
-    state.day = 3;
+    // Day 2 — still on cooldown (< 2 days elapsed)
+    state.day = 2;
     const result3 = applyCityItem(state, item as any);
     expect(result3.success).toBe(false);
 
-    // Day 4 — cooldown expired (3 days elapsed)
-    state.day = 4;
+    // Day 3 — cooldown expired (2 days elapsed)
+    state.day = 3;
     const result4 = applyCityItem(state, item as any);
     expect(result4.success).toBe(true);
   });

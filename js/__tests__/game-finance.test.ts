@@ -60,48 +60,50 @@ describe('borrowLoan', () => {
     expect(result.success).toBe(false);
   });
 
-  it('tier 0 ($10K) requires loansRepaid >= 1', () => {
-    const state = createTestState({ debt: 0, loansRepaid: 0 });
-    const result = borrowLoan(state, 10000);
+  it('rejects loan below $5K minimum', () => {
+    const state = createTestState({ debt: 0, cash: 50000 });
+    const result = borrowLoan(state, 3000);
     expect(result.success).toBe(false);
-    expect(result.message).toMatch(/repay/i);
+    expect(result.message).toMatch(/minimum/i);
   });
 
-  it('tier 1 ($25K) requires netWorth >= 20000', () => {
-    // net worth = cash + bank + inventoryValue - debt
-    // With debt=0, cash=10000, bank=0 → netWorth=10000 < 20000
-    const state = createTestState({ debt: 0, loansRepaid: 1, cash: 10000 });
-    const result = borrowLoan(state, 25000);
+  it('rejects loan exceeding max based on net worth', () => {
+    // net worth = cash(10000) + bank(0) + inventoryValue(0) - debt(0) = 10000
+    // max loan = max(5000, 10000*0.5) = 5000
+    const state = createTestState({ debt: 0, cash: 10000 });
+    const result = borrowLoan(state, 10000);
     expect(result.success).toBe(false);
-    expect(result.message).toMatch(/20K/);
+    expect(result.message).toMatch(/max loan/i);
   });
 
-  it('successfully borrows tier 0 loan and sets debt, loanTier, and interest rate', () => {
-    const state = createTestState({ debt: 0, loansRepaid: 1, cash: 500 });
-    const result = borrowLoan(state, 10000);
+  it('successfully borrows and sets debt with dynamic interest rate', () => {
+    const state = createTestState({ debt: 0, cash: 100000 });
+    // net worth = 100000, max loan = 50000
+    const result = borrowLoan(state, 20000);
     expect(result.success).toBe(true);
-    expect(state.cash).toBe(10500); // 500 + 10000
-    expect(state.debt).toBe(10000);
-    expect(state.loanTier).toBe(1); // tierIndex 0 + 1
-    expect(state.currentInterestRate).toBe(0.12);
+    expect(state.cash).toBe(120000); // 100000 + 20000
+    expect(state.debt).toBe(20000);
+    // Interest: 0.08 + (20000/100000)*0.15 = 0.08 + 0.03 = 0.11 (11%)
+    expect(state.currentInterestRate).toBeCloseTo(0.11, 2);
   });
 
-  it('returns failure for an invalid loan amount', () => {
-    const state = createTestState({ debt: 0, loansRepaid: 1 });
-    const result = borrowLoan(state, 7777);
-    expect(result.success).toBe(false);
-    expect(result.message).toMatch(/invalid/i);
+  it('max loan scales with net worth up to $1M cap', () => {
+    const state = createTestState({ debt: 0, cash: 5000000 });
+    // net worth = 5M, max loan = min(5M*0.5, 1M) = 1M
+    const result = borrowLoan(state, 1000000);
+    expect(result.success).toBe(true);
+    expect(state.debt).toBe(1000000);
   });
 });
 
 describe('depositBank', () => {
-  it('moves cash to bank with 30% laundering fee', () => {
+  it('moves cash to bank with 20% laundering fee', () => {
     const state = createTestState(); // cash=2000, bank=0
     const result = depositBank(state, 800);
     expect(result.success).toBe(true);
     expect(state.cash).toBe(1200); // 2000 - 800
-    // fee = round(800 * 0.3) = 240, net = 560
-    expect(state.bank).toBe(560);
+    // fee = round(800 * 0.2) = 160, net = 640
+    expect(state.bank).toBe(640);
     expect(result.message).toMatch(/laundering fee/);
   });
 
@@ -110,8 +112,8 @@ describe('depositBank', () => {
     const result = depositBank(state, 5000);
     expect(result.success).toBe(true);
     expect(state.cash).toBe(0);
-    // fee = round(2000 * 0.3) = 600, net = 1400
-    expect(state.bank).toBe(1400);
+    // fee = round(2000 * 0.2) = 400, net = 1600
+    expect(state.bank).toBe(1600);
   });
 
   it('fails when player has no cash', () => {

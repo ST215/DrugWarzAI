@@ -6,23 +6,24 @@ import type { GameState, GameEvent } from './types.ts';
 
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
-  buyWeapon, buyAmmo, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
+  buyWeapon, buyAmmo, buyProperty, applyCityItem, hireTeammate, assignDrugsToTeammate, collectFromTeammate, collectAllTeammates, autoAssignTeammates,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
-  interactDealer, payTribute, bulkDeal, borrowLoan, huntPlug,
+  interactDealer, payTribute, bulkDeal, borrowLoan, huntTeammate, requestConsignment, repayConsignment,
+  applyEventChoice, buyPrecursor, startCook, upgradeLab,
 } from './game.ts';
 
 import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.ts';
 
 import {
   renderTitleScreen, renderModeScreen, renderHUD, renderGameNav, renderMarket,
-  renderInventory, renderTravel, renderShop, renderPlugs, renderDealers, renderFinance,
-  renderCombat, renderAssignPlugOverlay, renderEvent, renderGameOver,
+  renderInventory, renderTravel, renderShop, renderTeammates, renderDealers, renderFinance,
+  renderCombat, renderAssignTeammateOverlay, renderEvent, renderGameOver,
   renderHighScores, renderHighScoresInline, renderHelp, renderTechStack, renderStats,
 } from './ui.ts';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
-  animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert,
+  animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert, playCook,
   ParticleBackground, tickerFlash, animateTravelModal, animateCounter,
 } from './animations.ts';
 
@@ -154,10 +155,12 @@ function renderTab(): void {
     onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel, onStayNight: handleStayNight,
     onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
     onBuyWeapon: handleBuyWeapon, onBuyAmmo: handleBuyAmmo, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
-    onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
-    onAutoAssign: handleAutoAssign,
+    onHireTeammate: handleHireTeammate, onAssignTeammate: handleAssignTeammate, onCollectTeammate: handleCollectTeammate,
+    onAutoAssign: handleAutoAssign, onCollectAll: handleCollectAll,
     onDealerInteract: handleDealerInteract, onPayTribute: handlePayTribute, onBulkDeal: handleBulkDeal,
-    onBorrowLoan: handleBorrowLoan, onHuntPlug: handleHuntPlug,
+    onBorrowLoan: handleBorrowLoan, onHuntTeammate: handleHuntTeammate,
+    onRequestConsignment: handleRequestConsignment, onRepayConsignment: handleRepayConsignment,
+    onBuyPrecursor: handleBuyPrecursor, onStartCook: handleStartCook, onUpgradeLab: handleUpgradeLab,
   };
 
   switch (activeTab) {
@@ -178,7 +181,7 @@ function renderTab(): void {
       renderShop(gameContent, state, handlers);
       break;
     case 'team':
-      renderPlugs(gameContent, state, handlers);
+      renderTeammates(gameContent, state, handlers);
       break;
     case 'plugs':
       renderDealers(gameContent, state, handlers);
@@ -357,37 +360,67 @@ function handleBuyItem(itemId: string): void {
   renderGame();
 }
 
-// ---- Plugs / Team ----
-function handleAutoAssign(): void {
+// ---- Cook Lab / Manufacturing ----
+function handleBuyPrecursor(precursorId: string, qty: number): void {
   if (!state) return;
-  const r = autoAssignPlugs(state);
+  const r = buyPrecursor(state, precursorId, qty);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
   renderGame();
 }
-function handleHirePlug(plugTypeId: string): void {
+function handleStartCook(recipeId: string): void {
   if (!state) return;
-  const r = hirePlug(state, plugTypeId);
+  const r = startCook(state, recipeId);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playCook();
   renderGame();
 }
-function handleCollectPlug(plugId: string): void {
+function handleUpgradeLab(): void {
   if (!state) return;
-  const r = collectFromPlug(state, plugId);
+  const r = upgradeLab(state);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+
+// ---- Team (Teammates) ----
+function handleCollectAll(): void {
+  if (!state) return;
+  const r = collectAllTeammates(state);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playSell();
   renderGame();
 }
-function handleHuntPlug(plugId: string): void {
+function handleAutoAssign(): void {
   if (!state) return;
-  const r = huntPlug(state, plugId);
+  const r = autoAssignTeammates(state);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
+function handleHireTeammate(teammateTypeId: string): void {
+  if (!state) return;
+  const r = hireTeammate(state, teammateTypeId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  renderGame();
+}
+function handleCollectTeammate(teammateId: string): void {
+  if (!state) return;
+  const r = collectFromTeammate(state, teammateId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playSell();
+  renderGame();
+}
+function handleHuntTeammate(teammateId: string): void {
+  if (!state) return;
+  const r = huntTeammate(state, teammateId);
   showToast(toastContainer, r.message, r.success ? 'warning' : 'error');
   renderGame();
 }
-function handleAssignPlug(plugId: string): void {
+function handleAssignTeammate(teammateId: string): void {
   if (!state) return;
-  renderAssignPlugOverlay(eventOverlay, state, plugId, {
-    onConfirmAssign: (pid, drugId, qty) => {
-      const r = assignDrugsToPlug(state!, pid, drugId, qty);
+  renderAssignTeammateOverlay(eventOverlay, state, teammateId, {
+    onConfirmAssign: (tmId, drugId, qty) => {
+      const r = assignDrugsToTeammate(state!, tmId, drugId, qty);
       showToast(toastContainer, r.message, r.success ? 'success' : 'error');
       animateEventOut(eventOverlay, eventModal);
       renderGame();
@@ -489,6 +522,53 @@ function handleBulkDeal(dealerId: string): void {
   }, { once: true });
 }
 
+// ---- Consignment ----
+function handleRequestConsignment(dealerId: string): void {
+  if (!state) return;
+  const dealer = NPC_DEALERS.find(d => d.id === dealerId);
+  if (!dealer) return;
+  const drug = DRUGS.find(d => d.id === dealer.specialDrug);
+  const unitPrice = state.prices[dealer.specialDrug];
+  const maxQty = Math.max(5, Math.floor((dealer.tributeCost * 2) / unitPrice));
+  const modal = eventModal;
+  modal.className = 'event-modal';
+  modal.innerHTML = `
+    <div class="event-title info">${dealer.emoji} Get Fronted by ${dealer.name}</div>
+    <div class="event-message">
+      ${drug?.emoji || ''} <strong>${drug?.name}</strong> on consignment — 30% commission. You have 5 days to repay.
+      <br>Max: ${maxQty} units | Owed: market price + 30%
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:1rem;">
+      <input type="number" inputmode="numeric" class="finance-input" id="consign-qty" placeholder="Qty" min="1" max="${maxQty}" value="1" style="max-width:100px;">
+    </div>
+    <div style="display:flex;gap:8px;justify-content:center;">
+      <button class="btn btn-warning" id="consign-confirm">Get Fronted</button>
+      <button class="btn" id="btn-dismiss-event">Cancel</button>
+    </div>
+  `;
+  animateEventIn(eventOverlay, eventModal);
+
+  modal.querySelector('#consign-confirm')?.addEventListener('click', () => {
+    const qty = parseInt((modal.querySelector('#consign-qty') as HTMLInputElement).value) || 1;
+    const r = requestConsignment(state!, dealerId, qty);
+    showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+    animateEventOut(eventOverlay, eventModal);
+    renderGame();
+  }, { once: true });
+
+  modal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => {
+    animateEventOut(eventOverlay, eventModal);
+  }, { once: true });
+}
+
+function handleRepayConsignment(dealerId: string): void {
+  if (!state) return;
+  const r = repayConsignment(state, dealerId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+
 // ---- Loan ----
 function handleBorrowLoan(amount: number): void {
   if (!state) return;
@@ -580,16 +660,45 @@ function processEventQueue(onAllDone?: () => void): void {
   renderEvent(eventOverlay, event);
   animateEventIn(eventOverlay, eventModal);
 
+  const afterDismiss = async () => {
+    await animateEventOut(eventOverlay, eventModal);
+    processingEvent = false;
+    renderGame();
+    if (state?.gameOver) { eventQueue = []; goToGameOver(); return; }
+    if (eventQueue.length > 0) processEventQueue(onAllDone);
+    else if (onAllDone) onAllDone();
+  };
+
   const dismissBtn = eventModal.querySelector('#btn-dismiss-event');
   if (dismissBtn) {
-    dismissBtn.addEventListener('click', async () => {
-      await animateEventOut(eventOverlay, eventModal);
-      processingEvent = false;
-      renderGame();
-      if (state?.gameOver) { eventQueue = []; goToGameOver(); return; }
-      if (eventQueue.length > 0) processEventQueue(onAllDone);
-      else if (onAllDone) onAllDone();
-    }, { once: true });
+    dismissBtn.addEventListener('click', afterDismiss, { once: true });
+  }
+
+  // Handle interactive event choice buttons
+  const choiceBtns = eventModal.querySelectorAll<HTMLElement>('.event-choice-btn');
+  if (choiceBtns.length > 0 && event.choices) {
+    choiceBtns.forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const idx = parseInt(btn.dataset.choiceIdx || '0');
+        const choice = event.choices![idx];
+        if (choice && state) {
+          const result = applyEventChoice(state, choice.effect, choice.params);
+          // Show result as a follow-up event
+          if (result.events && result.events.length > 0) {
+            eventQueue.unshift(...result.events);
+          }
+          showToast(toastContainer, result.message);
+          // If combat was triggered, queue it
+          if (state.combat) {
+            const combatEvent = result.events?.find(e => e.type === 'combat');
+            if (combatEvent) {
+              eventQueue.unshift(combatEvent);
+            }
+          }
+        }
+        await afterDismiss();
+      }, { once: true });
+    });
   }
 }
 

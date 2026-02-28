@@ -2,7 +2,7 @@
 // DRUG WARZ - Game Data
 // ============================================
 
-import type { Drug, Location, Weapon, Property, CityItem, PlugType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection } from './types.ts';
+import type { Drug, Location, Weapon, Property, CityItem, TeammateType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection, Precursor, Recipe, LabUpgrade } from './types.ts';
 
 export const DRUGS: readonly Drug[] = [
   {
@@ -79,7 +79,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 8000,
     category: 'mid',
     volatility: 0.6,
-    heat: 5,
+    heat: 4,
     description: 'Prescription pills. DEA watches these.',
   },
   {
@@ -90,7 +90,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 45000,
     category: 'high',
     volatility: 0.8,
-    heat: 7,
+    heat: 5,
     description: 'White gold. High margins, high risk.',
   },
   {
@@ -101,7 +101,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 35000,
     category: 'high',
     volatility: 0.8,
-    heat: 8,
+    heat: 6,
     description: 'Heavy trade. Serious consequences.',
   },
   {
@@ -112,7 +112,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 22000,
     category: 'high',
     volatility: 0.9,
-    heat: 8,
+    heat: 6,
     description: 'Crystal. Volatile prices, volatile life.',
   },
   {
@@ -134,7 +134,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 80000,
     category: 'extreme',
     volatility: 1.0,
-    heat: 15,
+    heat: 10,
     description: 'EXTREME RISK. Government will strike you down.',
   },
 ];
@@ -367,8 +367,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🏚️',
     price: 25000,
     storageBonus: 75,
-    incomePerDay: 200,
-    description: 'Run operations. +75 space, $200/day passive.',
+    incomePerDay: 500,
+    description: 'Run operations. +75 space, $500/day passive.',
   },
   {
     id: 'stash_large',
@@ -376,8 +376,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🏭',
     price: 100000,
     storageBonus: 200,
-    incomePerDay: 800,
-    description: 'Serious storage. +200 space, $800/day passive.',
+    incomePerDay: 2000,
+    description: 'Serious storage. +200 space, $2,000/day passive.',
   },
   {
     id: 'stash_mansion',
@@ -385,8 +385,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🏰',
     price: 500000,
     storageBonus: 500,
-    incomePerDay: 3000,
-    description: 'Kingpin status. +500 space, $3000/day passive.',
+    incomePerDay: 8000,
+    description: 'Kingpin status. +500 space, $8,000/day passive.',
   },
   {
     id: 'lab',
@@ -394,8 +394,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🧫',
     price: 75000,
     storageBonus: 50,
-    incomePerDay: 500,
-    description: 'Cook your own product. +50 space, $500/day.',
+    incomePerDay: 1200,
+    description: 'Cook your own product. +50 space, $1,200/day.',
   },
 ];
 
@@ -406,10 +406,14 @@ export const CITY_ITEMS: readonly CityItem[] = [
   { id: 'medkit', name: 'Med Kit', emoji: '🩹', price: 2000, effect: 'heal', value: 40, description: 'Restores 40 HP.' },
   { id: 'speed_boat', name: 'Speed Boat', emoji: '🚤', price: 15000, effect: 'travel_discount', value: 0.5, description: 'International travel costs 50% less.' },
   { id: 'fake_id', name: 'Fake ID', emoji: '🪪', price: 8000, effect: 'heat_reduce', value: 25, description: 'Reduces federal heat by 25. Single use.' },
+  { id: 'corrupt_cop', name: 'Corrupt Cop', emoji: '👮', price: 12000, effect: 'heat_reduce', value: 15, description: 'A dirty cop on your payroll. Derails investigations. -15 heat.' },
+  { id: 'criminal_lawyer', name: 'Criminal Lawyer', emoji: '⚖️', price: 25000, effect: 'heat_reduce', value: 30, description: 'Saul Goodman type. Gets charges dropped. -30 heat.' },
+  { id: 'offshore_account', name: 'Offshore Account', emoji: '🏦', price: 50000, effect: 'heat_reduce', value: 20, description: 'Move money offshore. Harder for feds to trace. -20 heat.' },
+  { id: 'law_firm', name: 'Law Firm Retainer', emoji: '🏛️', price: 75000, effect: 'heat_reduce', value: 50, description: 'White-shoe defense firm. Nuclear option for heat. -50 heat.' },
 ];
 
-// ---- PLUGS / UNDERLINGS ----
-export const PLUG_TYPES: readonly PlugType[] = [
+// ---- TEAMMATE TYPES ----
+export const TEAMMATE_TYPES: readonly TeammateType[] = [
   {
     id: 'runner',
     name: 'Street Runner',
@@ -450,19 +454,37 @@ export const PLUG_TYPES: readonly PlugType[] = [
 
 // ---- COMBAT ENCOUNTERS ----
 export const ENCOUNTER_TYPES: readonly EncounterType[] = [
+  // ---- USA Tier 1: Local Police ----
   {
     id: 'police_chase',
-    name: 'Police Chase',
+    name: 'Local Police',
     emoji: '🚔',
-    enemyHP: 40,
-    enemyDamage: 15,
-    enemyAccuracy: 0.5,
+    enemyHP: 35,
+    enemyDamage: 8,
+    enemyAccuracy: 0.45,
     lootCash: { min: 0, max: 500 },
-    fleeChance: 0.6,
-    bribeCost: 0.15, // % of cash
+    fleeChance: 0.85,
+    bribeCost: 0.1,
     region: 'usa',
     description: 'Cops are on your tail!',
+    tier: 1, minHeat: 0, minNetWorth: 0,
   },
+  // ---- USA Tier 2: State Troopers ----
+  {
+    id: 'state_troopers',
+    name: 'State Troopers',
+    emoji: '🚨',
+    enemyHP: 55,
+    enemyDamage: 18,
+    enemyAccuracy: 0.55,
+    lootCash: { min: 200, max: 1000 },
+    fleeChance: 0.6,
+    bribeCost: 0.18,
+    region: 'usa',
+    description: 'State troopers have set up a roadblock!',
+    tier: 2, minHeat: 30, minNetWorth: 25000,
+  },
+  // ---- USA Tier 3: DEA Agents ----
   {
     id: 'dea_raid',
     name: 'DEA Agents',
@@ -471,11 +493,42 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     enemyDamage: 25,
     enemyAccuracy: 0.6,
     lootCash: { min: 500, max: 2000 },
-    fleeChance: 0.35,
+    fleeChance: 0.3,
     bribeCost: 0.25,
     region: 'usa',
     description: 'Federal agents have you surrounded!',
+    tier: 3, minHeat: 50, minNetWorth: 100000,
   },
+  // ---- USA Tier 4: FBI Task Force ----
+  {
+    id: 'fbi_taskforce',
+    name: 'FBI Task Force',
+    emoji: '🏛️',
+    enemyHP: 110,
+    enemyDamage: 30,
+    enemyAccuracy: 0.7,
+    lootCash: { min: 1000, max: 5000 },
+    fleeChance: 0.15,
+    bribeCost: 0.35,
+    region: 'usa',
+    description: 'An FBI task force is closing in!',
+    tier: 4, minHeat: 70, minNetWorth: 500000,
+  },
+  // ---- International Tier 1: Street Mugger ----
+  {
+    id: 'mugger',
+    name: 'Street Mugger',
+    emoji: '🔪',
+    enemyHP: 25,
+    enemyDamage: 7,
+    enemyAccuracy: 0.4,
+    lootCash: { min: 200, max: 2000 },
+    fleeChance: 0.9,
+    bribeCost: 0,
+    description: 'Someone is trying to rob you!',
+    tier: 1, minHeat: 0, minNetWorth: 0,
+  },
+  // ---- International Tier 2: Gang Ambush ----
   {
     id: 'gang_ambush',
     name: 'Gang Ambush',
@@ -484,10 +537,12 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     enemyDamage: 20,
     enemyAccuracy: 0.55,
     lootCash: { min: 1000, max: 5000 },
-    fleeChance: 0.5,
+    fleeChance: 0.6,
     bribeCost: 0,
     description: 'A rival gang jumped you!',
+    tier: 2, minHeat: 30, minNetWorth: 25000,
   },
+  // ---- International Tier 3: Cartel Soldiers / Taliban ----
   {
     id: 'cartel_soldiers',
     name: 'Cartel Soldiers',
@@ -500,19 +555,7 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     bribeCost: 0,
     region: 'latam',
     description: 'Cartel enforcers want blood!',
-  },
-  {
-    id: 'military_patrol',
-    name: 'Military Patrol',
-    emoji: '🪖',
-    enemyHP: 120,
-    enemyDamage: 40,
-    enemyAccuracy: 0.7,
-    lootCash: { min: 2000, max: 8000 },
-    fleeChance: 0.2,
-    bribeCost: 0.3,
-    region: 'international',
-    description: 'Military forces have engaged!',
+    tier: 3, minHeat: 50, minNetWorth: 100000,
   },
   {
     id: 'taliban_fighters',
@@ -526,18 +569,37 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     bribeCost: 0,
     region: 'asia',
     description: 'Armed militants are attacking!',
+    tier: 3, minHeat: 50, minNetWorth: 100000,
   },
+  // ---- International Tier 3: Cartel Hitman (replaces instant-kill cartel strike) ----
   {
-    id: 'mugger',
-    name: 'Street Mugger',
-    emoji: '🔪',
-    enemyHP: 25,
-    enemyDamage: 10,
-    enemyAccuracy: 0.4,
-    lootCash: { min: 200, max: 2000 },
-    fleeChance: 0.8,
+    id: 'cartel_hitman',
+    name: 'Cartel Hitman',
+    emoji: '💀',
+    enemyHP: 85,
+    enemyDamage: 35,
+    enemyAccuracy: 0.65,
+    lootCash: { min: 5000, max: 20000 },
+    fleeChance: 0.25,
     bribeCost: 0,
-    description: 'Someone is trying to rob you!',
+    region: 'latam',
+    description: 'A cartel put a contract out on you! A hitman is closing in!',
+    tier: 3, minHeat: 40, minNetWorth: 100000,
+  },
+  // ---- International Tier 4: Military Patrol ----
+  {
+    id: 'military_patrol',
+    name: 'Military Patrol',
+    emoji: '🪖',
+    enemyHP: 120,
+    enemyDamage: 40,
+    enemyAccuracy: 0.7,
+    lootCash: { min: 2000, max: 8000 },
+    fleeChance: 0.2,
+    bribeCost: 0.3,
+    region: 'international',
+    description: 'Military forces have engaged!',
+    tier: 4, minHeat: 70, minNetWorth: 500000,
   },
 ];
 
@@ -718,10 +780,384 @@ export const RANDOM_EVENTS: readonly RandomEvent[] = [
     message: 'A cook lab exploded! Your meth stash went up in smoke.',
     effect: 'lose_specific_drug',
     targetDrug: 'meth',
+    requiresLab: true,
+  },
+  {
+    id: 'tiktok_viral',
+    type: 'price',
+    probability: 0.06,
+    title: '📱 TIKTOK VIRAL',
+    getMessage: (drug) => `Someone posted about ${drug.name} on TikTok and it went viral. Demand just exploded!`,
+    effect: 'price_multiply',
+    multiplier: 2.0,
+  },
+  {
+    id: 'border_crackdown',
+    type: 'price',
+    probability: 0.05,
+    title: '🛃 BORDER CRACKDOWN',
+    getMessage: (drug) => `Border patrol seized a massive ${drug.name} shipment. Local supply is bone dry!`,
+    effect: 'price_multiply',
+    multiplier: 3.0,
+    targetCategory: 'high',
+  },
+  {
+    id: 'snitch_bust',
+    type: 'loss',
+    probability: 0.04,
+    title: '🐀 SNITCH IN YOUR CREW',
+    message: 'Someone in your circle ratted you out. Lost some product and gained heat.',
+    effect: 'heat_and_loss',
+  },
+  {
+    id: 'celebrity_endorsement',
+    type: 'price',
+    probability: 0.04,
+    title: '🌟 CELEBRITY ENDORSEMENT',
+    getMessage: (drug) => `A rapper just name-dropped ${drug.name} on his new track. Street price is soaring!`,
+    effect: 'price_multiply',
+    multiplier: 2.5,
+  },
+  {
+    id: 'police_defunded',
+    type: 'windfall',
+    probability: 0.03,
+    title: '📰 POLICE BUDGET CUTS',
+    message: 'City council cut the police budget. Heat is cooling off across the board.',
+    effect: 'heat_reduce',
+    value: 15,
+  },
+  {
+    id: 'crypto_laundering',
+    type: 'windfall',
+    probability: 0.03,
+    title: '🪙 CRYPTO LAUNDERING',
+    message: 'Your crypto contact washed some money for you. Clean cash deposited.',
+    effect: 'free_cash',
+    amount: { min: 3000, max: 12000 },
+  },
+  {
+    id: 'batch_contaminated',
+    type: 'loss',
+    probability: 0.03,
+    title: '☠️ BAD BATCH',
+    message: 'Word on the street: your product is contaminated. Reputation hit — prices tank.',
+    effect: 'price_multiply',
+    multiplier: 0.3,
+  },
+  {
+    id: 'warehouse_fire',
+    type: 'loss',
+    probability: 0.02,
+    title: '🔥 WAREHOUSE FIRE',
+    message: 'Your stash spot caught fire! Some product was lost.',
+    effect: 'inventory_loss',
+    value: 0.2,
+  },
+  {
+    id: 'plugs_payday',
+    type: 'windfall',
+    probability: 0.04,
+    title: '💰 BONUS COLLECTION',
+    message: 'An old debt got repaid. Unexpected windfall!',
+    effect: 'free_cash',
+    amount: { min: 2000, max: 10000 },
+  },
+  {
+    id: 'market_manipulation',
+    type: 'price',
+    probability: 0.04,
+    title: '📊 MARKET MANIPULATION',
+    getMessage: () => 'A whale dumped product on the market. All drug prices are temporarily crashed!',
+    effect: 'price_multiply',
+    multiplier: 0.5,
   },
 ];
 
-export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
+// ---- INTERACTIVE EVENTS (player choices) ----
+export interface InteractiveEventDef {
+  id: string;
+  title: string;
+  message: string;
+  probability: number;
+  minHeat?: number;
+  choices: { label: string; effect: string }[];
+}
+
+export const INTERACTIVE_EVENTS: readonly InteractiveEventDef[] = [
+  {
+    id: 'shady_deal',
+    title: '🤝 SHADY DEAL',
+    message: 'A sketchy guy in an alley offers you product at half price. Could be legit... or a setup.',
+    probability: 0.08,
+    choices: [
+      { label: 'Take the deal', effect: 'shady_deal_accept' },
+      { label: 'Walk away', effect: 'shady_deal_walk' },
+    ],
+  },
+  {
+    id: 'snitch_offer',
+    title: '🐀 SNITCH OFFER',
+    message: 'A federal agent approaches you quietly. "Give us someone bigger, and we make your problems disappear."',
+    probability: 0.06,
+    minHeat: 40,
+    choices: [
+      { label: 'Rat them out', effect: 'snitch_rat' },
+      { label: 'Stay loyal', effect: 'snitch_loyal' },
+    ],
+  },
+  {
+    id: 'bribe_judge',
+    title: '⚖️ BRIBE THE JUDGE',
+    message: 'Your lawyer says the judge handling your case "likes gifts." It\'ll cost 15% of your cash to make it go away.',
+    probability: 0.05,
+    minHeat: 50,
+    choices: [
+      { label: 'Pay the bribe', effect: 'bribe_judge_pay' },
+      { label: 'Take your chances', effect: 'bribe_judge_risk' },
+    ],
+  },
+  {
+    id: 'underground_poker',
+    title: '🃏 UNDERGROUND POKER',
+    message: 'You stumble into a high-stakes underground poker game. The table\'s hot tonight.',
+    probability: 0.10,
+    choices: [
+      { label: 'Go all in (20%)', effect: 'poker_allin' },
+      { label: 'Play it safe (5%)', effect: 'poker_safe' },
+      { label: 'Walk away', effect: 'poker_walk' },
+    ],
+  },
+  {
+    id: 'mysterious_package',
+    title: '📦 MYSTERIOUS PACKAGE',
+    message: 'A courier drops off a package addressed to "nobody." It could be product... or something worse.',
+    probability: 0.07,
+    choices: [
+      { label: 'Open it', effect: 'package_open' },
+      { label: 'Sell it sealed', effect: 'package_sell' },
+    ],
+  },
+  {
+    id: 'cop_shakedown',
+    title: '👮 COP SHAKEDOWN',
+    message: 'A dirty cop corners you. "Empty your pockets, or things get ugly." He wants 10% of your cash.',
+    probability: 0.08,
+    minHeat: 30,
+    choices: [
+      { label: 'Pay the bribe', effect: 'cop_shakedown_pay' },
+      { label: 'Fight back', effect: 'cop_shakedown_fight' },
+    ],
+  },
+  {
+    id: 'street_race',
+    title: '🏎️ STREET RACE',
+    message: 'A local hotshot challenges you to a street race. Winner takes a fat cash prize.',
+    probability: 0.06,
+    choices: [
+      { label: 'Race!', effect: 'street_race_go' },
+      { label: 'Too risky', effect: 'street_race_skip' },
+    ],
+  },
+  {
+    id: 'informant_tip',
+    title: '🕵️ INFORMANT TIP',
+    message: 'A trusted informant says they know where prices are highest right now. Want to hear it?',
+    probability: 0.05,
+    choices: [
+      { label: 'Act on it', effect: 'informant_act' },
+      { label: 'Ignore', effect: 'informant_ignore' },
+    ],
+  },
+  {
+    id: 'witness_protection',
+    title: '🛡️ WITNESS PROTECTION OFFER',
+    message: 'A fed offers witness protection. New identity, clean slate — but you lose half your cash and all alliances.',
+    probability: 0.03,
+    minHeat: 70,
+    choices: [
+      { label: 'Take the deal', effect: 'witness_protection_accept' },
+      { label: 'Stay in the game', effect: 'witness_protection_refuse' },
+    ],
+  },
+  {
+    id: 'rival_truce',
+    title: '🤝 RIVAL TRUCE',
+    message: 'A rival dealer approaches with a white flag. "We\'re losing to the cops. Truce? We split the territory."',
+    probability: 0.04,
+    choices: [
+      { label: 'Accept the truce', effect: 'rival_truce_accept' },
+      { label: 'Reject — show strength', effect: 'rival_truce_reject' },
+    ],
+  },
+  {
+    id: 'money_laundering_scheme',
+    title: '🏧 MONEY LAUNDERING OFFER',
+    message: 'An accountant offers to clean your cash through a car wash. 40% fee but your money becomes legit.',
+    probability: 0.05,
+    choices: [
+      { label: 'Launder 50% of cash', effect: 'launder_half' },
+      { label: 'Launder everything', effect: 'launder_all' },
+      { label: 'Pass', effect: 'launder_pass' },
+    ],
+  },
+  {
+    id: 'fake_product_scam',
+    title: '🎭 FAKE PRODUCT SCAM',
+    message: 'You realize the last batch you bought might be fake. You can try to resell it before anyone notices, or dump it.',
+    probability: 0.05,
+    choices: [
+      { label: 'Resell fast (risky)', effect: 'fake_resell' },
+      { label: 'Dump it', effect: 'fake_dump' },
+    ],
+  },
+  {
+    id: 'abandoned_car',
+    title: '🚗 ABANDONED CAR',
+    message: 'You spot an abandoned car with the trunk popped open. Could be a trap... or a score.',
+    probability: 0.06,
+    choices: [
+      { label: 'Check the trunk', effect: 'abandoned_car_check' },
+      { label: 'Keep walking', effect: 'abandoned_car_walk' },
+    ],
+  },
+];
+
+// ---- CITY-SPECIFIC STAY EVENTS ----
+export interface CityStayEventDef {
+  id: string;
+  title: string;
+  message: string;
+  locationId?: string;    // specific city, or undefined for region-based
+  region?: string;        // region fallback
+  minDays: number;        // consecutive days required
+  effect: string;         // effect key for applyEventChoice
+  choices?: { label: string; effect: string }[];
+}
+
+export const CITY_STAY_EVENTS: readonly CityStayEventDef[] = [
+  {
+    id: 'miami_beach_party',
+    title: '🏖️ BEACH PARTY CONNECTS',
+    message: 'After a few days in Miami, you get invited to an exclusive beach party. VIP dealers everywhere.',
+    locationId: 'miami',
+    minDays: 3,
+    choices: [
+      { label: 'Network (20% off next buy)', effect: 'city_miami_network' },
+      { label: 'Party hard (+5 heat, find drugs)', effect: 'city_miami_party' },
+    ],
+    effect: '',
+  },
+  {
+    id: 'nyc_wall_street',
+    title: '📈 WALL STREET TIP',
+    message: 'A finance bro at a bar says he knows which product is about to spike. Useful intel if true.',
+    locationId: 'nyc',
+    minDays: 2,
+    effect: 'city_nyc_tip',
+  },
+  {
+    id: 'detroit_factory',
+    title: '🏚️ ABANDONED FACTORY FIND',
+    message: 'Exploring an abandoned factory, you stumble on a forgotten stash behind a wall.',
+    locationId: 'detroit',
+    minDays: 4,
+    effect: 'city_detroit_find',
+  },
+  {
+    id: 'portland_psychedelic',
+    title: '🍄 PSYCHEDELIC UNDERGROUND',
+    message: 'The Portland underground scene hooks you up. Your psychedelic product purity has improved.',
+    locationId: 'portland',
+    minDays: 3,
+    effect: 'city_portland_purity',
+  },
+  {
+    id: 'atlanta_trap',
+    title: '🔥 TRAP HOUSE RAID NEARBY',
+    message: 'A rival trap house got raided by cops. Their supply is gone — prices are spiking in your favor.',
+    locationId: 'atlanta',
+    minDays: 2,
+    effect: 'city_atlanta_raid',
+  },
+  {
+    id: 'medellin_cartel',
+    title: '🌿 CARTEL CONNECTIONS',
+    message: 'Spending time in Medellín earns you local respect. The cartel offers a one-time discount on cocaine.',
+    locationId: 'medellin',
+    minDays: 5,
+    effect: 'city_medellin_discount',
+  },
+  {
+    id: 'bangkok_temple',
+    title: '🙏 TEMPLE MEDITATION',
+    message: 'You spend time at a Buddhist temple. The monks share ancient wisdom... and herbal remedies.',
+    locationId: 'bangkok',
+    minDays: 3,
+    effect: 'city_bangkok_temple',
+  },
+  {
+    id: 'amsterdam_coffee',
+    title: '☕ COFFEE SHOP NETWORKING',
+    message: 'Days spent in Amsterdam coffee shops connect you to the European dealer network.',
+    locationId: 'amsterdam',
+    minDays: 2,
+    effect: 'city_amsterdam_network',
+  },
+  {
+    id: 'lagos_port',
+    title: '🚢 PORT AUTHORITY BRIBE',
+    message: 'After hanging around Lagos, a port authority official offers to "lose" some paperwork. For a price.',
+    locationId: 'lagos',
+    minDays: 3,
+    choices: [
+      { label: 'Pay $5,000 (-15 heat)', effect: 'city_lagos_bribe' },
+      { label: 'Decline', effect: 'city_lagos_decline' },
+    ],
+    effect: '',
+  },
+  {
+    id: 'kabul_poppy',
+    title: '🌺 POPPY FIELD ACCESS',
+    message: 'The locals trust you now. They lead you to a hidden poppy field — free product.',
+    locationId: 'kabul',
+    minDays: 4,
+    effect: 'city_kabul_poppies',
+  },
+];
+
+// US law enforcement — less severe, higher heat threshold to trigger
+export const US_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
+  {
+    id: 'local_police_raid',
+    title: '🚔 LOCAL POLICE RAID',
+    message: 'Local PD kicked down your door with a search warrant! Product seized!',
+    effect: 'confiscate_hottest',
+    cashLoss: 0.15,
+    healthLoss: 5,
+  },
+  {
+    id: 'state_investigation',
+    title: '🏛️ STATE INVESTIGATION',
+    message: 'State police executed a sting operation on your network!',
+    effect: 'confiscate_hottest',
+    cashLoss: 0.2,
+    healthLoss: 10,
+  },
+  {
+    id: 'dea_seizure',
+    title: '🕵️ DEA SEIZURE',
+    message: 'DEA agents raided your stash house! Hottest product confiscated!',
+    effect: 'confiscate_hottest',
+    cashLoss: 0.25,
+    healthLoss: 10,
+    canSeizeProperty: true,
+    seizeChance: 0.3,
+  },
+];
+
+// International strikes — more severe, lower threshold
+export const INTERNATIONAL_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
   {
     id: 'military_strike',
     title: '🚨 MILITARY STRIKE 🚨',
@@ -729,6 +1165,9 @@ export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
     effect: 'confiscate_hottest',
     cashLoss: 0.4,
     healthLoss: 25,
+    canSeizeProperty: true,
+    seizeChance: 0.3,
+    minNetWorth: 500000,
   },
   {
     id: 'airstrike',
@@ -737,6 +1176,7 @@ export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
     effect: 'confiscate_hottest',
     cashLoss: 0.5,
     healthLoss: 35,
+    minNetWorth: 1000000,
   },
   {
     id: 'international_task_force',
@@ -745,16 +1185,14 @@ export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
     effect: 'confiscate_hottest',
     cashLoss: 0.6,
     healthLoss: 15,
-  },
-  {
-    id: 'cartel_hit',
-    title: '💀 CARTEL CONTRACT 💀',
-    message: 'A cartel put a hit on you for moving product on their turf!',
-    effect: 'confiscate_hottest',
-    cashLoss: 0.3,
-    healthLoss: 50,
+    canSeizeProperty: true,
+    seizeChance: 0.4,
+    minNetWorth: 250000,
   },
 ];
+
+// Combined for backward compat
+export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [...US_STRIKE_EVENTS, ...INTERNATIONAL_STRIKE_EVENTS];
 
 // ---- NPC DEALERS (Major dealers at specific locations) ----
 export const NPC_DEALERS: readonly NpcDealer[] = [
@@ -1154,6 +1592,13 @@ export const WEALTH_EVENTS: readonly WealthEvent[] = [
     effect: 'lose_property',
   },
   {
+    id: 'lab_raid',
+    title: '🧫 LAB RAID',
+    message: 'DEA agents raided your cook lab! Equipment seized and product destroyed.',
+    minNetWorth: 500000,
+    effect: 'lose_property',
+  },
+  {
     id: 'kidnapping',
     title: '🎭 KIDNAPPING RANSOM',
     message: 'Someone close to you was kidnapped. The ransom demand is steep.',
@@ -1232,6 +1677,283 @@ export const WEALTH_EVENTS: readonly WealthEvent[] = [
   },
 ];
 
+// ---- Manufacturing / Cooking System ----
+
+export const PRECURSORS: readonly Precursor[] = [
+  {
+    id: 'pseudoephedrine',
+    name: 'Pseudoephedrine',
+    emoji: '💊',
+    minPrice: 200,
+    maxPrice: 800,
+    heat: 2,
+    availableAt: ['detroit', 'houston', 'bangkok', 'tijuana'],
+    description: 'Cold medicine precursor. Buy in bulk from pharmacies.',
+  },
+  {
+    id: 'acetone',
+    name: 'Acetone',
+    emoji: '🧴',
+    minPrice: 100,
+    maxPrice: 400,
+    heat: 1,
+    availableAt: ['miami', 'nyc', 'la', 'chicago', 'detroit', 'atlanta', 'houston', 'portland', 'amsterdam'],
+    description: 'Industrial solvent. Freely available but suspicious in quantity.',
+  },
+  {
+    id: 'red_phosphorus',
+    name: 'Red Phosphorus',
+    emoji: '🔴',
+    minPrice: 500,
+    maxPrice: 1500,
+    heat: 3,
+    availableAt: ['bangkok', 'sinaloa', 'tijuana', 'detroit'],
+    description: 'Key meth ingredient. Hard to source.',
+  },
+  {
+    id: 'coca_paste',
+    name: 'Coca Paste',
+    emoji: '🍃',
+    minPrice: 1000,
+    maxPrice: 4000,
+    heat: 3,
+    availableAt: ['medellin', 'bogota', 'caracas'],
+    description: 'Raw coca extract. Needs refinement.',
+  },
+  {
+    id: 'ether',
+    name: 'Diethyl Ether',
+    emoji: '🫧',
+    minPrice: 300,
+    maxPrice: 1200,
+    heat: 2,
+    availableAt: ['amsterdam', 'marseille', 'portland'],
+    description: 'Volatile solvent for cocaine processing.',
+  },
+  {
+    id: 'opium_resin',
+    name: 'Opium Resin',
+    emoji: '🫖',
+    minPrice: 800,
+    maxPrice: 3000,
+    heat: 4,
+    availableAt: ['kabul', 'kandahar', 'bangkok'],
+    description: 'Raw opium. Must be refined.',
+  },
+  {
+    id: 'acetic_anhydride',
+    name: 'Acetic Anhydride',
+    emoji: '⚗️',
+    minPrice: 600,
+    maxPrice: 2000,
+    heat: 4,
+    availableAt: ['marseille', 'kabul', 'lagos'],
+    description: 'Critical heroin precursor. Heavily watched.',
+  },
+  {
+    id: 'ergotamine',
+    name: 'Ergotamine',
+    emoji: '🌾',
+    minPrice: 1500,
+    maxPrice: 5000,
+    heat: 3,
+    availableAt: ['amsterdam', 'portland'],
+    description: 'Rare LSD precursor. Very hard to find.',
+  },
+  {
+    id: 'sassafras_oil',
+    name: 'Sassafras Oil',
+    emoji: '🫒',
+    minPrice: 400,
+    maxPrice: 1500,
+    heat: 2,
+    availableAt: ['bangkok', 'lagos', 'amsterdam'],
+    description: 'MDMA precursor from the sassafras tree.',
+  },
+  {
+    id: 'methylamine',
+    name: 'Methylamine',
+    emoji: '🧪',
+    minPrice: 2000,
+    maxPrice: 6000,
+    heat: 6,
+    availableAt: ['detroit', 'tijuana', 'sinaloa'],
+    description: 'The Heisenberg ingredient. Extremely watched.',
+  },
+];
+
+export const RECIPES: readonly Recipe[] = [
+  {
+    id: 'cook_meth',
+    outputDrug: 'meth',
+    name: 'Meth',
+    emoji: '⚗️',
+    precursors: [
+      { id: 'pseudoephedrine', qty: 2 },
+      { id: 'red_phosphorus', qty: 1 },
+      { id: 'acetone', qty: 1 },
+    ],
+    baseYield: 3,
+    cookDays: 2,
+    difficulty: 'medium',
+    minPurity: 60,
+    maxPurity: 95,
+    description: 'Classic red phosphorus cook. Decent yield, moderate risk.',
+  },
+  {
+    id: 'cook_blue_sky',
+    outputDrug: 'meth',
+    name: 'Blue Sky Meth',
+    emoji: '💎',
+    precursors: [
+      { id: 'methylamine', qty: 2 },
+      { id: 'red_phosphorus', qty: 1 },
+      { id: 'acetone', qty: 1 },
+    ],
+    baseYield: 5,
+    cookDays: 3,
+    difficulty: 'hard',
+    minPurity: 80,
+    maxPurity: 99,
+    description: 'Premium methylamine cook. High yield, high purity, high risk.',
+  },
+  {
+    id: 'cook_cocaine',
+    outputDrug: 'cocaine',
+    name: 'Cocaine',
+    emoji: '❄️',
+    precursors: [
+      { id: 'coca_paste', qty: 3 },
+      { id: 'ether', qty: 1 },
+      { id: 'acetone', qty: 1 },
+    ],
+    baseYield: 4,
+    cookDays: 2,
+    difficulty: 'medium',
+    minPurity: 65,
+    maxPurity: 95,
+    description: 'Refine raw coca paste into powder cocaine.',
+  },
+  {
+    id: 'cook_heroin',
+    outputDrug: 'heroin',
+    name: 'Heroin',
+    emoji: '🔥',
+    precursors: [
+      { id: 'opium_resin', qty: 2 },
+      { id: 'acetic_anhydride', qty: 1 },
+    ],
+    baseYield: 3,
+    cookDays: 2,
+    difficulty: 'hard',
+    minPurity: 60,
+    maxPurity: 90,
+    description: 'Acetylate raw opium into diamorphine. Dangerous chemistry.',
+  },
+  {
+    id: 'cook_acid',
+    outputDrug: 'acid',
+    name: 'Acid (LSD)',
+    emoji: '🧪',
+    precursors: [
+      { id: 'ergotamine', qty: 1 },
+    ],
+    baseYield: 8,
+    cookDays: 3,
+    difficulty: 'expert',
+    minPurity: 70,
+    maxPurity: 98,
+    description: 'Synthesize lysergic acid diethylamide. Requires expert chemistry.',
+  },
+  {
+    id: 'cook_ecstasy',
+    outputDrug: 'ecstasy',
+    name: 'Ecstasy (MDMA)',
+    emoji: '💊',
+    precursors: [
+      { id: 'sassafras_oil', qty: 2 },
+      { id: 'acetone', qty: 1 },
+    ],
+    baseYield: 6,
+    cookDays: 1,
+    difficulty: 'easy',
+    minPurity: 55,
+    maxPurity: 90,
+    description: 'Press MDMA pills from sassafras extract. Quick and easy.',
+  },
+  {
+    id: 'cook_dmt',
+    outputDrug: 'dmt',
+    name: 'DMT',
+    emoji: '👁️',
+    precursors: [
+      { id: 'sassafras_oil', qty: 1 },
+      { id: 'ether', qty: 1 },
+    ],
+    baseYield: 4,
+    cookDays: 1,
+    difficulty: 'easy',
+    minPurity: 60,
+    maxPurity: 95,
+    description: 'Extract the spirit molecule. Simple extraction process.',
+  },
+];
+
+export const LAB_UPGRADES: readonly LabUpgrade[] = [
+  {
+    level: 1,
+    name: 'Basic Lab',
+    emoji: '🧫',
+    price: 0,
+    description: 'Basic cooking setup. Included with Cook Lab purchase.',
+    yieldBonus: 0,
+    successBonus: 0,
+    maxConcurrent: 1,
+    cookTimeReduction: 0,
+    heatReduction: 0,
+    purityBonus: 0,
+  },
+  {
+    level: 2,
+    name: 'Ventilation System',
+    emoji: '🌬️',
+    price: 25000,
+    description: 'Better airflow reduces risk and cook time. +5% success, -2 heat per job.',
+    yieldBonus: 0,
+    successBonus: 0.05,
+    maxConcurrent: 1,
+    cookTimeReduction: 1,
+    heatReduction: 2,
+    purityBonus: 0,
+  },
+  {
+    level: 3,
+    name: 'Industrial Equipment',
+    emoji: '🏭',
+    price: 75000,
+    description: 'Industrial-grade gear. +10% yield, +5% success, 2 concurrent cooks.',
+    yieldBonus: 0.10,
+    successBonus: 0.05,
+    maxConcurrent: 2,
+    cookTimeReduction: 1,
+    heatReduction: 2,
+    purityBonus: 0,
+  },
+  {
+    level: 4,
+    name: 'Superlab',
+    emoji: '⚡',
+    price: 200000,
+    description: 'State-of-the-art operation. +15% yield, +5% purity cap, 3 concurrent cooks, halved disaster chance.',
+    yieldBonus: 0.15,
+    successBonus: 0.05,
+    maxConcurrent: 3,
+    cookTimeReduction: 1,
+    heatReduction: 3,
+    purityBonus: 5,
+  },
+];
+
 export const GAME_CONFIG: Record<string, GameModeConfig> = {
   classic: {
     maxDays: 30,
@@ -1250,13 +1972,14 @@ export const GAME_CONFIG: Record<string, GameModeConfig> = {
 };
 
 export const TECH_STACK: readonly TechStackItem[] = [
-  { name: 'Vanilla JavaScript (ES Modules)', description: 'Zero framework overhead. Pure ES2024+ with native module system.', icon: '⚡' },
+  { name: 'TypeScript (ES Modules)', description: 'Strict-typed codebase with zero framework overhead. Pure ES2024+ module system.', icon: '⚡' },
   { name: 'anime.js v4', description: 'Lightweight animation engine for smooth UI transitions and effects.', icon: '🎬' },
   { name: 'CSS3 Custom Properties', description: 'Dynamic theming with CSS variables, grid, flexbox, and keyframe animations.', icon: '🎨' },
   { name: 'Canvas API', description: 'Background particle effects and visual flair rendered natively.', icon: '✨' },
   { name: 'Web Audio API', description: 'Procedurally generated sound effects with no external audio files.', icon: '🔊' },
   { name: 'LocalStorage API', description: 'Persistent game saves and high scores across sessions.', icon: '💾' },
   { name: 'Responsive CSS', description: 'Fluid typography and layouts that work on all viewports.', icon: '📱' },
+  { name: 'Eleventy (11ty)', description: 'Static site generator for landing pages, i18n, and multi-language support.', icon: '🏗️' },
 ];
 
 export const HELP_SECTIONS: readonly HelpSection[] = [
@@ -1273,12 +1996,12 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     content: `Each drug has a purity percentage that varies by city. Source locations (like Medellín for cocaine) have high purity (70-100%). Consumer markets have lower purity (40-70%). Purity directly affects your sell price: high purity (green, 70%+) gives up to 1.3x price, low purity (red, below 50%) reduces price to 0.7x. Buy pure at the source, sell in consumer cities for maximum profit.`,
   },
   {
-    title: 'NPC Dealers & Territory',
-    content: `Major NPC dealers operate in specific cities. You can: Talk to learn their status, pay Tribute to become allied (unlocks bulk deals at discounted prices), or Confront them to start a fight. If you defeat a dealer in combat, you claim their territory — giving you a permanent 10% discount on all purchases in that city. Defeated dealers show a purple [TERRITORY YOURS] badge. Hostile dealers can be attacked again.`,
+    title: 'Plugs & Territory',
+    content: `Major plugs operate in specific cities. You can: Talk to learn their status, pay Tribute to become allied (unlocks bulk deals at discounted prices), or Confront them to start a fight. If you defeat a plug in combat, you claim their territory — giving you a permanent 10% discount on all purchases in that city. Defeated plugs show a purple [TERRITORY YOURS] badge. Hostile plugs can be attacked again.`,
   },
   {
     title: 'Crew Management',
-    content: `Hire underlings (Street Runners, Corner Dealers, Lieutenants) to sell drugs for you. Assign them product and they sell it over time, returning cash minus their skim. Watch loyalty — overworked crew may flee with your earnings! If a plug flees, you can Hunt them Down for a chance to recover stolen cash (55% success, costs $2-5K, adds +5 heat). Failed hunts lose the money and the trail.`,
+    content: `Hire teammates (Street Runners, Corner Dealers, Lieutenants) to sell drugs for you. Assign them product and they sell it over time, returning cash minus their skim. Watch loyalty — overworked crew may flee with your earnings! If a teammate flees, you can Hunt them Down for a chance to recover stolen cash (55% success, costs $2-5K, adds +5 heat). Failed hunts lose the money and the trail.`,
   },
   {
     title: 'Traveling',
@@ -1323,5 +2046,9 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   {
     title: 'Scoring',
     content: `Your score is based on net worth (cash + bank + inventory value - debt). Bonuses for paying off debt, staying healthy, and avoiding government strikes. Classic mode gives a 1.5x score multiplier since it's harder with a time limit.`,
+  },
+  {
+    title: 'Manufacturing (Cook Lab)',
+    content: `Buy a Cook Lab ($75K) from the Shop to unlock drug manufacturing. Purchase precursor chemicals (available at specific cities) and cook them into finished drugs with controlled purity. Cooked drugs have higher, more consistent purity than street product — commanding premium sell prices. Cooking takes 1-3 days and continues even when you travel. Outcomes: Success (full yield), Partial (half yield), or Disaster (product lost, explosion damage, heat spike). Upgrade your lab through 4 levels (Basic → Ventilation → Industrial → Superlab) to improve yield, success rate, and run multiple cooks simultaneously. The Cook Lab section appears in the Shop tab when you own a lab at your current location.`,
   },
 ];

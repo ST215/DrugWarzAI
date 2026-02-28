@@ -388,3 +388,30 @@ export function playAlert() {
     osc.stop(ctx.currentTime + 0.35);
   } catch {}
 }
+
+export function playCook() {
+  try {
+    const ctx = getAudioCtx();
+    // Bubbling sound — two oscillators with slight detune
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc1.type = 'sine';
+    osc2.type = 'sine';
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ctx.destination);
+    osc1.frequency.setValueAtTime(400, ctx.currentTime);
+    osc1.frequency.linearRampToValueAtTime(600, ctx.currentTime + 0.1);
+    osc1.frequency.linearRampToValueAtTime(500, ctx.currentTime + 0.2);
+    osc2.frequency.setValueAtTime(420, ctx.currentTime);
+    osc2.frequency.linearRampToValueAtTime(620, ctx.currentTime + 0.1);
+    osc2.frequency.linearRampToValueAtTime(520, ctx.currentTime + 0.2);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.25);
+    osc1.start(ctx.currentTime);
+    osc2.start(ctx.currentTime);
+    osc1.stop(ctx.currentTime + 0.25);
+    osc2.stop(ctx.currentTime + 0.25);
+  } catch {}
+}

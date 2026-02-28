@@ -4,7 +4,7 @@ import { WEAPONS } from '../../js/data.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed, mockRandomSequence } from './helpers/mock-random.ts';
 
-// WEAPONS[0] is fists: { damage: 5, accuracy: 0.6 }
+// WEAPONS[1] is switchblade: { damage: 12, accuracy: 0.7 }
 
 /** Helper to build a combat-ready state with sensible defaults. */
 function combatState(overrides: Record<string, any> = {}) {
@@ -267,8 +267,8 @@ describe('buyAmmo', () => {
     expect(state.cash).toBe(4800); // 5000 - 200 ammoCost
   });
 
-  it('fails when weapon has no ammoCapacity (fists)', () => {
-    const state = createTestState({ cash: 5000 }); // fists
+  it('fails when weapon has no ammoCapacity (switchblade)', () => {
+    const state = createTestState({ cash: 5000 }); // switchblade
     const result = buyAmmo(state);
     expect(result.success).toBe(false);
   });

@@ -8,7 +8,7 @@ import {
   LOAN_SHARK,
   ENCOUNTER_TYPES,
   PROPERTIES,
-  PLUG_TYPES,
+  TEAMMATE_TYPES,
   RANDOM_EVENTS,
   WEALTH_EVENTS,
 } from '../../js/data.ts';
@@ -276,10 +276,10 @@ describe('PROPERTIES', () => {
   });
 });
 
-// ---- PLUG_TYPES ----
-describe('PLUG_TYPES', () => {
-  it('all plug types have valid stat ranges', () => {
-    for (const pt of PLUG_TYPES) {
+// ---- TEAMMATE_TYPES ----
+describe('TEAMMATE_TYPES', () => {
+  it('all teammate types have valid stat ranges', () => {
+    for (const pt of TEAMMATE_TYPES) {
       expect(pt.loyalty).toBeGreaterThan(0);
       expect(pt.loyalty).toBeLessThanOrEqual(1);
       expect(pt.bustChance).toBeGreaterThan(0);

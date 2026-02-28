@@ -115,9 +115,9 @@ describe('getDailyPropertyIncome', () => {
   });
 
   it('sums income from owned properties', () => {
-    // stash_small has 0 income, stash_medium has 200
+    // stash_small has 0 income, stash_medium has 500
     const state = createTestState({ properties: { atlanta: ['stash_small', 'stash_medium'] } });
-    expect(getDailyPropertyIncome(state)).toBe(0 + 200);
+    expect(getDailyPropertyIncome(state)).toBe(0 + 500);
   });
 });
 
@@ -248,7 +248,8 @@ describe('calculateScore', () => {
   it('adds property bonus', () => {
     const noProps = createTestState({ cash: 50000, debt: 0 });
     const withProps = createTestState({ cash: 50000, debt: 0, properties: { atlanta: ['stash_small', 'stash_medium'] } });
-    expect(calculateScore(withProps) - calculateScore(noProps)).toBe(Math.round(2 * 1000 * 1.5));
+    // Properties add to score in two ways: net worth (price: 5000+25000=30000) + count bonus (2*1000), all * 1.5 classic
+    expect(calculateScore(withProps) - calculateScore(noProps)).toBe(Math.round((30000 + 2 * 1000) * 1.5));
   });
 
   it('no government strike bonus when strikes > 0', () => {
@@ -271,7 +272,7 @@ describe('createGameState', () => {
     expect(state.health).toBe(100);
     expect(state.inventorySize).toBe(100);
     expect(state.mode).toBe('classic');
-    expect(state.weapon.id).toBe('fists');
+    expect(state.weapon.id).toBe('knife');
     expect(state.gameOver).toBe(false);
   });
 

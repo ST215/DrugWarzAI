@@ -2,7 +2,7 @@
 // DRUG WARZ - UI Renderer
 // ============================================
 
-import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, PLUG_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS } from './data.ts';
+import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES } from './data.ts';
 import {
   getInventoryCount,
   getInventorySpace,
@@ -14,12 +14,22 @@ import {
   getAvgCost,
   getPriceChange,
   getSessionHighLow,
+  getMaxLoan,
+  getLoanInterestRate,
+  hasLabAt,
+  getLabLevel,
+  getPrecursorCount,
 } from './game.ts';
 import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry } from './types.ts';
 
 // ---- Helpers ----
 function $(sel: string, parent: Document | HTMLElement = document): HTMLElement | null { return parent.querySelector(sel); }
 function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
+
+// Market sort state
+let _marketSortKey: 'name' | 'price' | 'range' | 'purity' = 'name';
+let _marketSortDir: 'asc' | 'desc' = 'asc';
+let _columnPinned = false;
 
 // AbortController to prevent event listener stacking on re-renders
 let _listenerAC: AbortController | null = null;
@@ -177,8 +187,30 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
     logHtml = `<div class="msg-log">${items}</div>`;
   }
 
+  // Sort drugs based on current sort key
+  const sortedDrugs = [...DRUGS].sort((a, b) => {
+    let cmp = 0;
+    switch (_marketSortKey) {
+      case 'price':
+        cmp = (state.prices[a.id] || 0) - (state.prices[b.id] || 0);
+        break;
+      case 'range': {
+        const rangeA = a.maxPrice - a.minPrice;
+        const rangeB = b.maxPrice - b.minPrice;
+        cmp = rangeA - rangeB;
+        break;
+      }
+      case 'purity':
+        cmp = (state.purity?.[a.id] || 0) - (state.purity?.[b.id] || 0);
+        break;
+      default: // name
+        cmp = a.name.localeCompare(b.name);
+    }
+    return _marketSortDir === 'desc' ? -cmp : cmp;
+  });
+
   let rows = '';
-  for (const drug of DRUGS) {
+  for (const drug of sortedDrugs) {
     const price = state.prices[drug.id];
     const owned = state.inventory[drug.id] || 0;
     const history = state.priceHistory[drug.id] || [];
@@ -261,11 +293,15 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
         <td>
           <div class="drug-actions">
             <button class="btn btn-small qty-btn" data-action="dec" data-drug="${drug.id}">−</button>
-            <input type="number" inputmode="numeric" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}">
+            <input type="number" inputmode="numeric" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}" data-owned="${owned}" data-maxbuy="${maxBuy}">
             <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
+            <div class="qty-presets">
+              <button class="btn btn-small btn-preset" data-action="setpct" data-pct="25" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>25%</button>
+              <button class="btn btn-small btn-preset" data-action="setpct" data-pct="50" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>50%</button>
+              <button class="btn btn-small btn-preset" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>MAX</button>
+            </div>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
             <button class="btn btn-small btn-danger" data-action="sell" data-drug="${drug.id}" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
-            <button class="btn btn-small btn-max" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''} title="Sets quantity to max buy or max sell">MAX</button>
           </div>
           <div class="trade-preview" id="preview-${drug.id}"></div>
         </td>
@@ -281,12 +317,23 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
       <div class="inventory-stats">
         Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}${territoryBadge}
       </div>
-      <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay the Night</button>
+      <div class="market-bar-actions">
+        <button class="btn btn-small btn-pin${_columnPinned ? ' active' : ''}" id="btn-pin-cols" title="Pin columns for horizontal scrolling">📌</button>
+        <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay</button>
+      </div>
     </div>
-    <table class="market-table bloomberg">
-      <thead><tr><th>Drug</th><th>Price</th><th>Range</th><th>Position</th><th>Trade</th></tr></thead>
+    <div class="market-table-wrapper${_columnPinned ? ' pinned' : ''}">
+    <table class="market-table bloomberg${_columnPinned ? ' pinned' : ''}">
+      <thead><tr>
+        <th class="sortable${_marketSortKey === 'name' ? ' sorted' : ''}" data-sort="name">Drug${_marketSortKey === 'name' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+        <th class="sortable${_marketSortKey === 'price' ? ' sorted' : ''}" data-sort="price">Price${_marketSortKey === 'price' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+        <th class="sortable${_marketSortKey === 'range' ? ' sorted' : ''}" data-sort="range">Range${_marketSortKey === 'range' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+        <th>Position</th>
+        <th class="sortable${_marketSortKey === 'purity' ? ' sorted' : ''}" data-sort="purity">Trade${_marketSortKey === 'purity' ? ` (Purity ${_marketSortDir === 'asc' ? '▲' : '▼'})` : ''}</th>
+      </tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    </div>
   `;
 
   // Stay the night button
@@ -294,16 +341,51 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
     if (handlers.onStayNight) handlers.onStayNight();
   }, { signal });
 
+  // Pin columns toggle
+  container.querySelector('#btn-pin-cols')!.addEventListener('click', () => {
+    _columnPinned = !_columnPinned;
+    renderMarket(container, state, handlers);
+  }, { signal });
+
+  // Sort header clicks
+  container.querySelectorAll<HTMLElement>('[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.sort as typeof _marketSortKey;
+      if (_marketSortKey === key) {
+        _marketSortDir = _marketSortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        _marketSortKey = key;
+        _marketSortDir = key === 'name' ? 'asc' : 'desc'; // default: name A-Z, numbers high-to-low
+      }
+      renderMarket(container, state, handlers);
+    }, { signal });
+  });
+
   // Live trade preview on qty input changes
   container.querySelectorAll<HTMLInputElement>('.qty-input').forEach(input => {
     input.addEventListener('input', () => {
       const drugId = input.id.replace('qty-', '');
       const qty = parseInt(input.value) || 0;
       const price = parseInt(input.dataset.price || '0') || 0;
+      const owned = parseInt(input.dataset.owned || '0') || 0;
       const preview = container.querySelector(`#preview-${drugId}`);
       if (preview && qty > 0) {
         const total = qty * price;
-        preview.textContent = `${qty} × ${money(price)} = ${money(total)}`;
+        let extra = '';
+        if (owned > 0) {
+          // Sell context: show P&L vs avg cost
+          const avgCost = getAvgCost(state, drugId);
+          const pnl = total - Math.round(avgCost * qty);
+          extra = avgCost > 0 ? ` | P&L: ${pnl >= 0 ? '+' : ''}${money(pnl)}` : '';
+        } else {
+          // Buy context: show what avg cost would be after purchase
+          const cb = state.costBasis?.[drugId];
+          const curCost = cb ? cb.totalCost : 0;
+          const curQty = cb ? cb.totalQty : 0;
+          const newAvg = Math.round((curCost + total) / (curQty + qty));
+          extra = ` | Avg: ${money(newAvg)}`;
+        }
+        preview.innerHTML = `${qty} × ${money(price)} = ${money(total)}${extra}`;
       } else if (preview) {
         preview.textContent = '';
       }
@@ -325,6 +407,19 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
     }
     if (action === 'dec') {
       qtyInput.value = String(Math.max(parseInt(qtyInput.value || '2') - 1, 1));
+      qtyInput.dispatchEvent(new Event('input'));
+      return;
+    }
+    if (action === 'setpct') {
+      const pct = parseInt(btn.dataset.pct || '100') / 100;
+      const ownedQty = state.inventory[drugId!] || 0;
+      if (ownedQty > 0) {
+        qtyInput.value = String(Math.max(1, Math.floor(ownedQty * pct)));
+      } else {
+        const p = state.prices[drugId!];
+        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / p));
+        qtyInput.value = String(Math.max(1, Math.floor(maxQty * pct)));
+      }
       qtyInput.dispatchEvent(new Event('input'));
       return;
     }
@@ -626,6 +721,108 @@ export function renderShop(container: HTMLElement, state: GameState, handlers: R
       </div>`
     : '';
 
+  // Cook Lab section (only if player owns a lab at current location)
+  let labSection = '';
+  const hasLab = hasLabAt(state, state.location.id);
+  if (hasLab) {
+    const labLevel = getLabLevel(state, state.location.id);
+    const upgrade = LAB_UPGRADES.find(u => u.level === labLevel) || LAB_UPGRADES[0];
+    const nextUpgrade = LAB_UPGRADES.find(u => u.level === labLevel + 1);
+    const activeJobs = (state.cookJobs || []).filter(j => j.locationId === state.location.id);
+    const allJobs = state.cookJobs || [];
+
+    // Active cook jobs
+    let jobRows = '';
+    for (const job of allJobs) {
+      const recipe = RECIPES.find(r => r.id === job.recipeId);
+      if (!recipe) continue;
+      const loc = LOCATIONS.find(l => l.id === job.locationId);
+      const progress = ((job.totalDays - job.daysRemaining) / job.totalDays) * 100;
+      const isHere = job.locationId === state.location.id;
+      jobRows += `
+        <div class="shop-item" style="border-left:3px solid var(--accent);">
+          <div class="shop-item-info">
+            <span style="font-size:1.3rem;">${recipe.emoji}</span>
+            <div style="flex:1;">
+              <div class="shop-item-name">${recipe.name}${!isHere ? ` <span style="color:var(--text-muted);font-size:0.8rem;">@ ${loc?.name || job.locationId}</span>` : ''}</div>
+              <div class="cook-progress-bar"><div class="cook-progress-fill" style="width:${progress}%;"></div></div>
+              <div class="shop-item-stats">${job.daysRemaining} day${job.daysRemaining !== 1 ? 's' : ''} remaining</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    // Recipe cards
+    let recipeRows = '';
+    const precursorInv = state.precursorInventory || {};
+    for (const recipe of RECIPES) {
+      const reqs = recipe.precursors.map(req => {
+        const p = PRECURSORS.find(pr => pr.id === req.id);
+        const have = precursorInv[req.id] || 0;
+        const met = have >= req.qty;
+        return `<span style="color:${met ? 'var(--green)' : 'var(--red)'};">${met ? '✓' : '✗'} ${req.qty}x ${p?.name || req.id} (${have})</span>`;
+      }).join(' ');
+      const allMet = recipe.precursors.every(req => (precursorInv[req.id] || 0) >= req.qty);
+      const atCapacity = activeJobs.length >= upgrade.maxConcurrent;
+      const cookTime = Math.max(1, recipe.cookDays - upgrade.cookTimeReduction);
+      const drug = getDrugById(recipe.outputDrug);
+      recipeRows += `
+        <div class="shop-item">
+          <div class="shop-item-info">
+            <span style="font-size:1.3rem;">${recipe.emoji}</span>
+            <div>
+              <div class="shop-item-name">${recipe.name} → ${drug?.emoji || ''} ${drug?.name || recipe.outputDrug}</div>
+              <div class="shop-item-desc">${recipe.description}</div>
+              <div class="shop-item-stats">${reqs}</div>
+              <div class="shop-item-stats">Yield: ~${recipe.baseYield} | Purity: ${recipe.minPurity}-${recipe.maxPurity}% | ${cookTime} day${cookTime !== 1 ? 's' : ''} | ${recipe.difficulty}</div>
+            </div>
+          </div>
+          <button class="btn btn-small btn-primary" data-start-cook="${recipe.id}" ${!allMet || atCapacity ? 'disabled' : ''}>Cook</button>
+        </div>`;
+    }
+
+    // Precursor shop
+    let precursorRows = '';
+    const availablePrecursors = PRECURSORS.filter(p => p.availableAt.includes(state.location.id));
+    for (const p of availablePrecursors) {
+      const price = state.precursorPrices?.[p.id];
+      if (!price) continue;
+      const owned = precursorInv[p.id] || 0;
+      const space = getInventorySpace(state) - getPrecursorCount(state);
+      precursorRows += `
+        <div class="shop-item">
+          <div class="shop-item-info">
+            <span style="font-size:1.3rem;">${p.emoji}</span>
+            <div>
+              <div class="shop-item-name">${p.name}${owned > 0 ? ` <span style="color:var(--green);font-size:0.8rem;">(${owned} owned)</span>` : ''}</div>
+              <div class="shop-item-desc">${p.description}</div>
+              <div class="shop-item-stats">Heat: ${'🔥'.repeat(p.heat)}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button class="btn btn-small btn-primary" data-buy-precursor="${p.id}" data-precursor-qty="1" ${price > state.cash || space < 1 ? 'disabled' : ''}>${money(price)}</button>
+            <button class="btn btn-small" data-buy-precursor="${p.id}" data-precursor-qty="5" ${price * 5 > state.cash || space < 5 ? 'disabled' : ''}>5x</button>
+          </div>
+        </div>`;
+    }
+
+    const upgradeBtn = nextUpgrade
+      ? `<button class="btn btn-small btn-primary" data-upgrade-lab ${nextUpgrade.price > state.cash ? 'disabled' : ''}>Upgrade to ${nextUpgrade.emoji} ${nextUpgrade.name} (${money(nextUpgrade.price)})</button>`
+      : '<span style="color:var(--green);font-size:0.8rem;">MAX LEVEL</span>';
+
+    labSection = `
+    <div class="shop-section">
+      <h3>🧫 Cook Lab — ${upgrade.emoji} ${upgrade.name} (Level ${labLevel})
+        <span style="font-size:0.8rem;color:var(--text-secondary);font-weight:400;">Cooks: ${activeJobs.length}/${upgrade.maxConcurrent} | Total cooked: ${state.totalCooks || 0}</span>
+      </h3>
+      <div style="margin-bottom:var(--space-md);">${upgradeBtn}</div>
+      ${allJobs.length > 0 ? `<h4 style="margin:var(--space-md) 0 var(--space-sm);color:var(--text-secondary);">Active Cooks</h4><div class="shop-grid">${jobRows}</div>` : ''}
+      <h4 style="margin:var(--space-md) 0 var(--space-sm);color:var(--text-secondary);">Recipes</h4>
+      <div class="shop-grid">${recipeRows}</div>
+      ${precursorRows ? `<h4 style="margin:var(--space-md) 0 var(--space-sm);color:var(--text-secondary);">Lab Supplies in ${state.location.name}</h4><div class="shop-grid">${precursorRows}</div>` : ''}
+    </div>`;
+  }
+
   container.innerHTML = `
     <div class="shop-section">
       <h3>🔫 Weapons <span style="font-size:0.8rem;color:var(--text-secondary);font-weight:400;">Current: ${state.weapon.emoji} ${state.weapon.name} ${ammoInfo}</span></h3>
@@ -640,6 +837,7 @@ export function renderShop(container: HTMLElement, state: GameState, handlers: R
       <h3>🛒 Items <span style="font-size:0.8rem;color:var(--text-secondary);font-weight:400;">Armor: ${state.armor}/100</span></h3>
       <div class="shop-grid">${itemRows}</div>
     </div>
+    ${labSection}
   `;
 
   container.addEventListener('click', (e) => {
@@ -651,15 +849,22 @@ export function renderShop(container: HTMLElement, state: GameState, handlers: R
     if (pBtn) return handlers.onBuyProperty(pBtn.dataset.buyProperty);
     const iBtn = (e.target as HTMLElement).closest('[data-buy-item]') as HTMLElement | null;
     if (iBtn) return handlers.onBuyItem(iBtn.dataset.buyItem);
+    // Cook lab handlers
+    const cookBtn = (e.target as HTMLElement).closest('[data-start-cook]') as HTMLElement | null;
+    if (cookBtn) return handlers.onStartCook(cookBtn.dataset.startCook);
+    const precursorBtn = (e.target as HTMLElement).closest('[data-buy-precursor]') as HTMLElement | null;
+    if (precursorBtn) return handlers.onBuyPrecursor(precursorBtn.dataset.buyPrecursor, parseInt(precursorBtn.dataset.precursorQty || '1', 10));
+    const upgradeBtn = (e.target as HTMLElement).closest('[data-upgrade-lab]') as HTMLElement | null;
+    if (upgradeBtn) return handlers.onUpgradeLab();
   }, { signal });
 }
 
-// ---- Team Tab (formerly Plugs) ----
-export function renderPlugs(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
+// ---- Team Tab (Teammates) ----
+export function renderTeammates(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   // Hire section
   let hireRows = '';
-  for (const pt of PLUG_TYPES) {
+  for (const pt of TEAMMATE_TYPES) {
     hireRows += `
       <div class="shop-item">
         <div class="shop-item-info">
@@ -674,74 +879,88 @@ export function renderPlugs(container: HTMLElement, state: GameState, handlers: 
       </div>`;
   }
 
-  // Active plugs
-  let plugRows = '';
-  if (state.plugs.length === 0) {
-    plugRows = '<div class="inventory-empty">No underlings. Hire some muscle.</div>';
+  // Active teammates
+  let teammateRows = '';
+  if (state.teammates.length === 0) {
+    teammateRows = '<div class="inventory-empty">No teammates. Hire some muscle.</div>';
   } else {
-    for (const plug of state.plugs) {
-      const pt = PLUG_TYPES.find(p => p.id === plug.type);
-      const drugName = plug.drugId ? (getDrugById(plug.drugId)?.name || plug.drugId) : 'None';
+    for (const tm of state.teammates) {
+      const pt = TEAMMATE_TYPES.find(p => p.id === tm.type);
+      const drugName = tm.drugId ? (getDrugById(tm.drugId)?.name || tm.drugId) : 'None';
       const statusColors = { idle: 'var(--text-secondary)', working: 'var(--green)', busted: 'var(--red)', fled: 'var(--orange)' };
 
-      const fledInfo = plug.status === 'fled' && plug.huntAvailable
-        ? `Stole ${money(plug.stolenEarnings || 0)}. Can be hunted down.`
+      const fledInfo = tm.status === 'fled' && tm.huntAvailable
+        ? `Stole ${money(tm.stolenEarnings || 0)}. Can be hunted down.`
         : '';
-      plugRows += `
+      const tmCity = LOCATIONS.find(l => l.id === tm.location);
+      const tmCityName = tmCity?.name || tm.location;
+      const isRemote = tm.location !== state.location.id;
+      const transitInfo = tm.transitDays ? ` | 📦 In transit (${tm.transitDays}d)` : '';
+      const locationBadge = isRemote
+        ? `<span style="color:var(--orange);font-size:0.75rem;"> 📍${tmCityName}</span>`
+        : `<span style="color:var(--text-muted);font-size:0.75rem;"> 📍${tmCityName}</span>`;
+      teammateRows += `
         <div class="shop-item">
           <div class="shop-item-info">
             <span style="font-size:1.3rem;">${pt?.emoji || '👤'}</span>
             <div>
-              <div class="shop-item-name">${plug.name} <span style="color:${statusColors[plug.status]};font-size:0.8rem;">[${plug.status}]</span></div>
-              <div class="shop-item-stats">${plug.status === 'working' ? `Selling: ${drugName} (${plug.drugQty} left) | Earned: ${money(plug.earnings)}` : plug.status === 'idle' ? 'Waiting for product' : fledInfo}</div>
+              <div class="shop-item-name">${tm.name} <span style="color:${statusColors[tm.status]};font-size:0.8rem;">[${tm.status}]</span>${locationBadge}</div>
+              <div class="shop-item-stats">${tm.status === 'working' ? `Selling: ${drugName} (${tm.drugQty} left) | Earned: ${money(tm.earnings)}${transitInfo}` : tm.status === 'idle' ? `Waiting for product${transitInfo}` : fledInfo}</div>
             </div>
           </div>
           <div style="display:flex;gap:4px;">
-            ${plug.status === 'idle' ? `<button class="btn btn-small btn-primary" data-assign-plug="${plug.id}">Assign</button>` : ''}
-            ${plug.earnings > 0 ? `<button class="btn btn-small btn-success" data-collect-plug="${plug.id}">Collect ${money(plug.earnings)}</button>` : ''}
-            ${plug.status === 'fled' && plug.huntAvailable ? `<button class="btn btn-small btn-warning" data-hunt-plug="${plug.id}">Hunt Down</button>` : ''}
+            ${tm.status === 'idle' ? `<button class="btn btn-small btn-primary" data-assign-teammate="${tm.id}">Assign</button>` : ''}
+            ${tm.earnings > 0 ? `<button class="btn btn-small btn-success" data-collect-teammate="${tm.id}">Collect ${money(tm.earnings)}</button>` : ''}
+            ${tm.status === 'fled' && tm.huntAvailable ? `<button class="btn btn-small btn-warning" data-hunt-teammate="${tm.id}">Hunt Down</button>` : ''}
           </div>
         </div>`;
     }
   }
 
-  const hasIdlePlugs = state.plugs.some(p => p.status === 'idle');
+  const hasIdleTeammates = state.teammates.some(p => p.status === 'idle');
   const hasInventory = Object.keys(state.inventory).some(id => state.inventory[id] > 0);
+  const hasCollectable = state.teammates.some(p => p.earnings > 0);
 
   container.innerHTML = `
     <div class="shop-section">
-      <h3>Hire Underlings</h3>
+      <h3>Hire Teammates</h3>
       <div class="shop-grid">${hireRows}</div>
     </div>
     <div class="shop-section">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-md);padding-bottom:var(--space-sm);border-bottom:1px solid var(--border);">
-        <h3 style="margin:0;border:0;padding:0;">Your Crew (${state.plugs.length})</h3>
-        <button class="btn btn-small btn-primary" id="btn-auto-assign" ${!hasIdlePlugs || !hasInventory ? 'disabled' : ''}>Auto-Assign</button>
+        <h3 style="margin:0;border:0;padding:0;">Your Teammates (${state.teammates.length})</h3>
+        <div style="display:flex;gap:6px;">
+          ${hasCollectable ? `<button class="btn btn-small btn-success" id="btn-collect-all">Collect All</button>` : ''}
+          <button class="btn btn-small btn-primary" id="btn-auto-assign" ${!hasIdleTeammates || !hasInventory ? 'disabled' : ''}>Auto-Assign</button>
+        </div>
       </div>
-      <div class="shop-grid">${plugRows}</div>
+      <div class="shop-grid">${teammateRows}</div>
     </div>
   `;
 
-  // Assign overlay for plugs
+  // Assign overlay for teammates
   container.addEventListener('click', (e) => {
     const hireBtn = (e.target as HTMLElement).closest('[data-hire]') as HTMLElement | null;
-    if (hireBtn) return handlers.onHirePlug(hireBtn.dataset.hire);
+    if (hireBtn) return handlers.onHireTeammate(hireBtn.dataset.hire);
 
-    const collectBtn = (e.target as HTMLElement).closest('[data-collect-plug]') as HTMLElement | null;
-    if (collectBtn) return handlers.onCollectPlug(collectBtn.dataset.collectPlug);
+    const collectBtn = (e.target as HTMLElement).closest('[data-collect-teammate]') as HTMLElement | null;
+    if (collectBtn) return handlers.onCollectTeammate(collectBtn.dataset.collectTeammate);
 
-    const assignBtn = (e.target as HTMLElement).closest('[data-assign-plug]') as HTMLElement | null;
-    if (assignBtn) return handlers.onAssignPlug(assignBtn.dataset.assignPlug);
+    const assignBtn = (e.target as HTMLElement).closest('[data-assign-teammate]') as HTMLElement | null;
+    if (assignBtn) return handlers.onAssignTeammate(assignBtn.dataset.assignTeammate);
 
-    const huntBtn = (e.target as HTMLElement).closest('[data-hunt-plug]') as HTMLElement | null;
-    if (huntBtn && handlers.onHuntPlug) return handlers.onHuntPlug(huntBtn.dataset.huntPlug);
+    const huntBtn = (e.target as HTMLElement).closest('[data-hunt-teammate]') as HTMLElement | null;
+    if (huntBtn && handlers.onHuntTeammate) return handlers.onHuntTeammate(huntBtn.dataset.huntTeammate);
+
+    const collectAllBtn = (e.target as HTMLElement).closest('#btn-collect-all');
+    if (collectAllBtn && handlers.onCollectAll) return handlers.onCollectAll();
 
     const autoBtn = (e.target as HTMLElement).closest('#btn-auto-assign');
     if (autoBtn && handlers.onAutoAssign) return handlers.onAutoAssign();
   }, { signal });
 }
 
-// ---- Plugs Tab (NPC Dealers) ----
+// ---- Plugs Tab ----
 export function renderDealers(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   const currentLocId = state.location.id;
@@ -750,7 +969,7 @@ export function renderDealers(container: HTMLElement, state: GameState, handlers
 
   let localHtml = '';
   if (localDealers.length === 0) {
-    localHtml = '<div class="inventory-empty">No major dealers operate in this city.</div>';
+    localHtml = '<div class="inventory-empty">No major plugs operate in this city.</div>';
   } else {
     for (const dealer of localDealers) {
       const rel = state.dealers[dealer.id] || { status: 'neutral' };
@@ -775,8 +994,19 @@ export function renderDealers(container: HTMLElement, state: GameState, handlers
             <button class="btn btn-small" data-dealer-approach="${dealer.id}">Talk</button>
             ${rel.status === 'neutral' ? `<button class="btn btn-small btn-primary" data-dealer-tribute="${dealer.id}" ${dealer.tributeCost > state.cash ? 'disabled' : ''}>Tribute ${money(dealer.tributeCost)}</button>` : ''}
             ${rel.status === 'allied' ? `<button class="btn btn-small btn-success" data-dealer-bulk="${dealer.id}">Bulk Deal</button>` : ''}
+            ${rel.status === 'allied' && !state.consignments.some(c => c.dealerId === dealer.id) ? `<button class="btn btn-small btn-warning" data-dealer-consign="${dealer.id}">Get Fronted</button>` : ''}
             ${showConfront ? `<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">${confrontLabel}</button>` : ''}
           </div>
+          ${(() => {
+            const deal = state.consignments.find(c => c.dealerId === dealer.id);
+            if (!deal) return '';
+            const daysLeft = deal.dueDay - state.day;
+            const urgency = daysLeft <= 1 ? 'var(--red)' : daysLeft <= 2 ? 'var(--orange)' : 'var(--text-muted)';
+            return `<div style="margin-top:6px;padding:6px 8px;background:var(--bg-input);border-radius:4px;font-size:0.8rem;">
+              <span style="color:${urgency};">Consignment: owe ${money(deal.dealerCut)} by day ${deal.dueDay} (${daysLeft > 0 ? daysLeft + ' days left' : 'OVERDUE!'})</span>
+              <button class="btn btn-small btn-primary" data-dealer-repay="${dealer.id}" style="margin-left:8px;" ${state.cash < deal.dealerCut ? 'disabled' : ''}>Repay</button>
+            </div>`;
+          })()}
         </div>`;
     }
   }
@@ -800,11 +1030,11 @@ export function renderDealers(container: HTMLElement, state: GameState, handlers
 
   container.innerHTML = `
     <div class="shop-section">
-      <h3>Dealers in ${state.location.name}</h3>
+      <h3>Plugs in ${state.location.name}</h3>
       <div class="shop-grid">${localHtml}</div>
     </div>
     <div class="shop-section">
-      <h3>Known Dealers Worldwide</h3>
+      <h3>Known Plugs Worldwide</h3>
       <div class="shop-grid">${globalHtml}</div>
     </div>
   `;
@@ -825,6 +1055,14 @@ export function renderDealers(container: HTMLElement, state: GameState, handlers
     const confrontBtn = (e.target as HTMLElement).closest('[data-dealer-confront]') as HTMLElement | null;
     if (confrontBtn && handlers.onDealerInteract) {
       return handlers.onDealerInteract(confrontBtn.dataset.dealerConfront, 'confront');
+    }
+    const consignBtn = (e.target as HTMLElement).closest('[data-dealer-consign]') as HTMLElement | null;
+    if (consignBtn && handlers.onRequestConsignment) {
+      return handlers.onRequestConsignment(consignBtn.dataset.dealerConsign);
+    }
+    const repayBtn = (e.target as HTMLElement).closest('[data-dealer-repay]') as HTMLElement | null;
+    if (repayBtn && handlers.onRepayConsignment) {
+      return handlers.onRepayConsignment(repayBtn.dataset.dealerRepay);
     }
   }, { signal });
 }
@@ -862,15 +1100,18 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
           </div>
           <button class="btn btn-small btn-full btn-danger" id="btn-pay-all" style="margin-top:4px;">Pay Max</button>
         ` : `
-          <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;">
-            ${LOAN_SHARK.loanTiers.map((tier, i) => {
-              const netWorth = state.cash + state.bank - state.debt;
-              const disabled = (i === 0 && (state.loansRepaid || 0) < 1) ||
-                (i === 1 && netWorth < 20000) ||
-                (i === 2 && netWorth < 50000) ||
-                (i === 3 && netWorth < 100000);
-              return `<button class="btn btn-small btn-full btn-warning" data-borrow="${tier.amount}" ${disabled ? 'disabled' : ''}>Borrow ${tier.label} (${Math.round(tier.interestRate * 100)}% daily)</button>`;
-            }).join('')}
+          <div style="margin-top:8px;">
+            <p style="font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;">Max loan: ${money(getMaxLoan(state))} (based on net worth)</p>
+            <div class="finance-input-group">
+              <input type="number" inputmode="numeric" class="finance-input" id="loan-amount" placeholder="Amount" min="5000" max="${getMaxLoan(state)}" value="${Math.min(5000, getMaxLoan(state))}">
+              <button class="btn btn-small btn-warning" id="btn-borrow">Borrow</button>
+            </div>
+            <div id="loan-rate-preview" style="font-size:0.75rem;color:var(--orange);margin-top:4px;">Rate: ${Math.round(getLoanInterestRate(state, 5000) * 100)}% daily</div>
+            <div style="display:flex;gap:4px;margin-top:6px;">
+              <button class="btn btn-small btn-full btn-warning" data-loan-preset="25">25%</button>
+              <button class="btn btn-small btn-full btn-warning" data-loan-preset="50">50%</button>
+              <button class="btn btn-small btn-full btn-warning" data-loan-preset="100">Max</button>
+            </div>
           </div>
         `}
       </div>
@@ -887,13 +1128,35 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
     $('#btn-pay-all', container)?.addEventListener('click', () => handlers.onPayDebt(state.cash), { signal });
   }
 
-  // Borrow buttons (when debt is 0)
-  container.addEventListener('click', (e) => {
-    const borrowBtn = (e.target as HTMLElement).closest('[data-borrow]') as HTMLElement | null;
-    if (borrowBtn && handlers.onBorrowLoan) {
-      handlers.onBorrowLoan(parseInt(borrowBtn.dataset.borrow!));
+  // Dynamic loan controls (when debt is 0)
+  if (state.debt <= 0) {
+    const loanInput = $('#loan-amount', container) as HTMLInputElement | null;
+    const ratePreview = $('#loan-rate-preview', container);
+    const maxLoan = getMaxLoan(state);
+
+    if (loanInput) {
+      loanInput.addEventListener('input', () => {
+        const amt = parseInt(loanInput.value) || 5000;
+        const rate = getLoanInterestRate(state, Math.min(amt, maxLoan));
+        if (ratePreview) ratePreview.textContent = `Rate: ${Math.round(rate * 100)}% daily`;
+      }, { signal });
     }
-  }, { signal });
+
+    $('#btn-borrow', container)?.addEventListener('click', () => {
+      const amt = parseInt(loanInput?.value || '0') || 0;
+      if (amt > 0 && handlers.onBorrowLoan) handlers.onBorrowLoan(amt);
+    }, { signal });
+
+    container.addEventListener('click', (e) => {
+      const presetBtn = (e.target as HTMLElement).closest('[data-loan-preset]') as HTMLElement | null;
+      if (presetBtn && loanInput) {
+        const pct = parseInt(presetBtn.dataset.loanPreset!);
+        const amt = pct === 100 ? maxLoan : Math.round(maxLoan * (pct / 100));
+        loanInput.value = String(Math.max(5000, amt));
+        loanInput.dispatchEvent(new Event('input'));
+      }
+    }, { signal });
+  }
 }
 
 // ---- Combat UI ----
@@ -926,8 +1189,8 @@ export function renderCombat(overlay: HTMLElement, state: GameState): void {
   `;
 }
 
-// ---- Assign Plug Overlay ----
-export function renderAssignPlugOverlay(overlay: HTMLElement, state: GameState, plugId: string, handlers: Record<string, (...args: any[]) => void>): void {
+// ---- Assign Teammate Overlay ----
+export function renderAssignTeammateOverlay(overlay: HTMLElement, state: GameState, teammateId: string, handlers: Record<string, (...args: any[]) => void>): void {
   const modal = $('.event-modal', overlay)!;
   modal.className = 'event-modal';
   const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
@@ -947,7 +1210,7 @@ export function renderAssignPlugOverlay(overlay: HTMLElement, state: GameState, 
     if (!drug) continue;
     const qty = state.inventory[drugId];
     options += `
-      <div class="shop-item" style="cursor:pointer;" data-give-drug="${drugId}" data-plug-id="${plugId}">
+      <div class="shop-item" style="cursor:pointer;" data-give-drug="${drugId}" data-teammate-id="${teammateId}">
         <div class="shop-item-info">
           <span>${drug.emoji}</span>
           <div>
@@ -956,7 +1219,7 @@ export function renderAssignPlugOverlay(overlay: HTMLElement, state: GameState, 
         </div>
         <div style="display:flex;align-items:center;gap:4px;">
           <input type="number" inputmode="numeric" class="qty-input" value="${qty}" min="1" max="${qty}" style="width:60px;" data-assign-qty="${drugId}" onclick="event.stopPropagation()">
-          <button class="btn btn-small btn-success" data-confirm-assign="${drugId}" data-plug="${plugId}">Give</button>
+          <button class="btn btn-small btn-success" data-confirm-assign="${drugId}" data-teammate="${teammateId}">Give</button>
         </div>
       </div>`;
   }
@@ -971,10 +1234,10 @@ export function renderAssignPlugOverlay(overlay: HTMLElement, state: GameState, 
     const btn = (e.target as HTMLElement).closest('[data-confirm-assign]') as HTMLElement | null;
     if (!btn) return;
     const drugId = btn.dataset.confirmAssign;
-    const pid = btn.dataset.plug;
+    const tmId = btn.dataset.teammate;
     const qtyInput = modal.querySelector(`[data-assign-qty="${drugId}"]`) as HTMLInputElement | null;
     const qty = parseInt(qtyInput?.value ?? '1') || 1;
-    handlers.onConfirmAssign(pid, drugId, qty);
+    handlers.onConfirmAssign(tmId, drugId, qty);
   });
 }
 
@@ -983,15 +1246,26 @@ export function renderEvent(overlay: HTMLElement, eventData: GameEvent): void {
   const isStrike = eventData.type === 'government_strike';
   const titleClass = isStrike ? 'danger' :
     eventData.type === 'loan_shark' ? 'warning' :
-    eventData.type === 'windfall' || eventData.type === 'plug' ? (eventData.title.includes('BUSTED') || eventData.title.includes('FLED') ? 'danger' : 'success') : 'info';
+    eventData.type === 'windfall' || eventData.type === 'teammate' ? (eventData.title.includes('BUSTED') || eventData.title.includes('FLED') ? 'danger' : 'success') : 'info';
 
   const modal = $('.event-modal', overlay)!;
   modal.className = `event-modal ${isStrike ? 'government-strike' : ''}`;
+
+  // Render choice buttons if event has choices, otherwise show Continue
+  let buttonsHtml: string;
+  if (eventData.choices && eventData.choices.length > 0) {
+    buttonsHtml = `<div class="event-choices">${eventData.choices.map((c, i) =>
+      `<button class="btn btn-primary event-choice-btn" data-choice-idx="${i}">${c.label}</button>`
+    ).join('')}</div>`;
+  } else {
+    buttonsHtml = `<button class="btn btn-primary" id="btn-dismiss-event">Continue</button>`;
+  }
+
   modal.innerHTML = `
     <div class="event-title ${titleClass}">${eventData.title}</div>
     <div class="event-message">${eventData.message}</div>
     ${eventData.details?.length ? `<div class="event-details">${eventData.details.join('<br>')}</div>` : ''}
-    <button class="btn btn-primary" id="btn-dismiss-event">Continue</button>
+    ${buttonsHtml}
   `;
 }
 
@@ -1016,11 +1290,24 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
       <button class="btn btn-primary" id="btn-save-score">Save</button>
     </div>
     <div id="highscore-list"></div>
+    <details class="gameover-full-stats" style="margin-top:1.5rem;text-align:left;">
+      <summary style="cursor:pointer;font-weight:700;font-size:1.1rem;color:var(--accent);padding:0.5rem 0;">Full Empire Stats</summary>
+      ${generateStatsHTML(state)}
+    </details>
     <div style="margin-top:1.5rem;display:flex;gap:0.5rem;justify-content:center;flex-wrap:wrap;">
       <button class="btn btn-primary" id="btn-play-again">Play Again</button>
       <button class="btn" id="btn-main-menu">Main Menu</button>
     </div>
   `;
+
+  // Draw net worth chart in game over stats if available
+  const history = state.stats?.netWorthHistory || [];
+  if (history.length >= 1) {
+    requestAnimationFrame(() => {
+      const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
+      if (canvas) drawNetWorthChart(canvas, history);
+    });
+  }
 
   $('#btn-save-score', container)!.addEventListener('click', () => {
     const name = ($('#player-name', container) as HTMLInputElement).value.trim() || 'ANON';
@@ -1073,7 +1360,9 @@ export function renderHelp(container: HTMLElement, handlers?: { onBack?: () => v
 }
 
 // ---- Stats Tab ----
-export function renderStats(container: HTMLElement, state: GameState): void {
+
+/** Generate stats HTML string (shared between stats tab and game over screen) */
+function generateStatsHTML(state: GameState): string {
   const stats = state.stats || {};
   const netWorth = getNetWorth(state);
   const profit = (stats.totalRevenue || 0) - (stats.totalSpent || 0);
@@ -1081,7 +1370,6 @@ export function renderStats(container: HTMLElement, state: GameState): void {
   const alliedDealers = Object.values(state.dealers || {}).filter(d => d.status === 'allied').length;
   const defeatedDealers = Object.values(state.dealers || {}).filter(d => d.status === 'defeated').length;
 
-  // Find most profitable drug (by volume sold — use eventsLog heuristic or totalSells)
   let mostTraded = 'N/A';
   const drugCounts: Record<string, number> = {};
   for (const [drugId, qty] of Object.entries(state.inventory || {})) {
@@ -1093,13 +1381,10 @@ export function renderStats(container: HTMLElement, state: GameState): void {
     if (drug) mostTraded = `${drug.emoji} ${drug.name}`;
   }
 
-  // Net worth chart data
   const history = stats.netWorthHistory || [];
-  const hasChart = history.length >= 2;
+  const hasChart = history.length >= 1;
 
-  container.innerHTML = `
-    <h2 style="margin-bottom:var(--space-md);">Empire Stats</h2>
-
+  return `
     <div class="stats-overview">
       <div class="stats-card">
         <div class="stats-card-label">Net Worth</div>
@@ -1189,6 +1474,31 @@ export function renderStats(container: HTMLElement, state: GameState): void {
       </div>
     </div>
 
+    ${(stats.strikeRecords || []).length > 0 ? `
+    <h3 style="margin:var(--space-lg) 0 var(--space-sm);font-size:1rem;">Law Enforcement Record</h3>
+    <div class="stats-overview">
+      ${(() => {
+        const records = stats.strikeRecords || [];
+        const byType: Record<string, number> = {};
+        let totalCashSeized = 0;
+        let propertiesForfeited = 0;
+        for (const r of records) {
+          byType[r.title] = (byType[r.title] || 0) + 1;
+          totalCashSeized += r.cashLost;
+          if (r.seizedProperty) propertiesForfeited++;
+        }
+        let html = '';
+        for (const [title, count] of Object.entries(byType)) {
+          html += `<div class="stats-card"><div class="stats-card-label">${title.replace(/[🚔🏛️🕵️🚨🚁⚖️💀]/g, '').trim()}</div><div class="stats-card-value">${count}</div></div>`;
+        }
+        html += `<div class="stats-card"><div class="stats-card-label">Total Cash Seized</div><div class="stats-card-value" style="color:var(--red)">${money(totalCashSeized)}</div></div>`;
+        if (propertiesForfeited > 0) {
+          html += `<div class="stats-card"><div class="stats-card-label">Properties Forfeited</div><div class="stats-card-value" style="color:var(--red)">${propertiesForfeited}</div></div>`;
+        }
+        return html;
+      })()}
+    </div>` : ''}
+
     <h3 style="margin:var(--space-lg) 0 var(--space-sm);font-size:1rem;">Message Log</h3>
     <div class="stats-full-log">
       ${(state.eventsLog || []).slice().reverse().map(e =>
@@ -1197,11 +1507,20 @@ export function renderStats(container: HTMLElement, state: GameState): void {
       ${(state.eventsLog || []).length === 0 ? '<div style="color:var(--text-muted);padding:1rem;text-align:center;">No events yet.</div>' : ''}
     </div>
   `;
+}
 
-  // Draw net worth chart
-  if (hasChart) {
-    const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
-    if (canvas) drawNetWorthChart(canvas, history);
+export function renderStats(container: HTMLElement, state: GameState): void {
+  container.innerHTML = `
+    <h2 style="margin-bottom:var(--space-md);">Empire Stats</h2>
+    ${generateStatsHTML(state)}
+  `;
+
+  const history = state.stats?.netWorthHistory || [];
+  if (history.length >= 1) {
+    requestAnimationFrame(() => {
+      const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
+      if (canvas) drawNetWorthChart(canvas, history);
+    });
   }
 }
 
@@ -1209,6 +1528,7 @@ function drawNetWorthChart(canvas: HTMLCanvasElement, history: NetWorthEntry[]):
   const ctx = canvas.getContext('2d')!;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.parentElement!.getBoundingClientRect();
+  if (rect.width < 10) return; // tab not visible yet
   canvas.width = rect.width * dpr;
   canvas.height = 250 * dpr;
   canvas.style.width = rect.width + 'px';
@@ -1248,8 +1568,9 @@ function drawNetWorthChart(canvas: HTMLCanvasElement, history: NetWorthEntry[]):
   }
 
   // Points
+  const divisor = values.length > 1 ? values.length - 1 : 1;
   const points = values.map((v, i) => ({
-    x: padding.left + (i / (values.length - 1)) * chartW,
+    x: padding.left + (i / divisor) * chartW,
     y: padding.top + chartH - ((v - minVal) / range) * chartH,
   }));
 

@@ -85,14 +85,14 @@ describe('travel', () => {
     });
     const cashBefore = state.cash;
     travel(state, 'miami');
-    // Cash should include the 200 property income (travel to usa has 0 travelCost)
-    expect(state.cash).toBe(cashBefore + 200);
+    // Cash should include the 500 property income (travel to usa has 0 travelCost)
+    expect(state.cash).toBe(cashBefore + 500);
   });
 
-  it('decreases heat by 3', () => {
+  it('decreases heat by 5', () => {
     const state = createTestState({ heat: 20 });
     travel(state, 'miami');
-    expect(state.heat).toBe(17);
+    expect(state.heat).toBe(15);
   });
 
   it('deducts travel cost for international locations', () => {
@@ -148,8 +148,8 @@ describe('travel', () => {
       properties: { atlanta: ['stash_medium'] },
     });
     travel(state, 'miami');
-    // cash = 10000 + 200 property income = 10200
-    expect(state.highestCash).toBe(10200);
+    // cash = 10000 + 500 property income = 10500
+    expect(state.highestCash).toBe(10500);
   });
 });
 

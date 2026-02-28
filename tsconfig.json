@@ -8,7 +8,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["vitest/globals"]
+    "types": ["vitest/globals", "node"]
   },
-  "include": ["js/**/*.ts", "e2e/**/*.ts"]
+  "include": ["js/**/*.ts", "e2e/**/*.ts", "tools/**/*.ts"]
 }

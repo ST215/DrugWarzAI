@@ -63,7 +63,7 @@ export interface CityItem {
   description: string;
 }
 
-export interface PlugType {
+export interface TeammateType {
   id: string;
   name: string;
   emoji: string;
@@ -88,6 +88,9 @@ export interface EncounterType {
   bribeCost: number;
   region?: string;
   description: string;
+  tier?: number;
+  minHeat?: number;
+  minNetWorth?: number;
 }
 
 export interface RandomEvent {
@@ -104,6 +107,7 @@ export interface RandomEvent {
   targetDrug?: string;
   amount?: number | { min: number; max: number };
   value?: number;
+  requiresLab?: boolean;
 }
 
 export interface GovernmentStrikeEvent {
@@ -113,6 +117,9 @@ export interface GovernmentStrikeEvent {
   effect: string;
   cashLoss: number;
   healthLoss: number;
+  canSeizeProperty?: boolean;
+  seizeChance?: number;
+  minNetWorth?: number;
 }
 
 export interface NpcDealer {
@@ -195,6 +202,56 @@ export interface WealthEvent {
   healthLoss?: number;
 }
 
+// ---- Manufacturing / Cooking types ----
+
+export interface Precursor {
+  id: string;
+  name: string;
+  emoji: string;
+  minPrice: number;
+  maxPrice: number;
+  heat: number;
+  availableAt: string[];
+  description: string;
+}
+
+export interface Recipe {
+  id: string;
+  outputDrug: string;
+  name: string;
+  emoji: string;
+  precursors: { id: string; qty: number }[];
+  baseYield: number;
+  cookDays: number;
+  difficulty: 'easy' | 'medium' | 'hard' | 'expert';
+  minPurity: number;
+  maxPurity: number;
+  description: string;
+}
+
+export interface LabUpgrade {
+  level: number;
+  name: string;
+  emoji: string;
+  price: number;
+  description: string;
+  yieldBonus: number;
+  successBonus: number;
+  maxConcurrent: number;
+  cookTimeReduction: number;
+  heatReduction: number;
+  purityBonus: number;
+}
+
+export interface CookJob {
+  id: string;
+  recipeId: string;
+  locationId: string;
+  daysRemaining: number;
+  totalDays: number;
+  startedDay: number;
+}
+
 // ---- Game state types ----
 
 export interface CostBasisEntry {
@@ -207,7 +264,7 @@ export interface DealerState {
   lastInteraction: number;
 }
 
-export interface PlugInstance {
+export interface TeammateInstance {
   id: string;
   type: string;
   name: string;
@@ -243,6 +300,17 @@ export interface NetWorthEntry {
   value: number;
 }
 
+export interface StrikeRecord {
+  day: number;
+  type: string;
+  title: string;
+  location: string;
+  cashLost: number;
+  healthLost: number;
+  seizedProperty?: string;
+  drugsConfiscated?: string;
+}
+
 export interface GameStats {
   netWorthHistory: NetWorthEntry[];
   totalRevenue: number;
@@ -256,6 +324,19 @@ export interface GameStats {
   combatsFled: number;
   daysInCity: number;
   wealthEventsTriggered: number;
+  strikeRecords: StrikeRecord[];
+  totalCooks?: number;
+  cookedDrugsProduced?: number;
+  cookDisasters?: number;
+}
+
+export interface ConsignmentDeal {
+  dealerId: string;
+  drugId: string;
+  qty: number;
+  originalValue: number;
+  dealerCut: number;
+  dueDay: number;
 }
 
 export interface Territory {
@@ -290,7 +371,7 @@ export interface GameState {
   ammo: number;
   properties: Record<string, string[]>;
   totalPropertyIncome: number;
-  plugs: PlugInstance[];
+  teammates: TeammateInstance[];
   dealers: Record<string, DealerState>;
   loanTier: number;
   loansRepaid: number;
@@ -304,6 +385,7 @@ export interface GameState {
   kills: number;
   stats: GameStats;
   territories: Record<string, Territory>;
+  consignments: ConsignmentDeal[];
   dealersKilled: number;
   heatReduceUses: number;
   combat: CombatState | null;
@@ -319,6 +401,18 @@ export interface GameState {
   hasSpeedBoat?: boolean;
   medkitsUsedToday?: number;
   lastMedkitDay?: number;
+  cityDays: Record<string, number>;
+  loanGraceDays: number;
+  priceTips: Record<string, { prices: Record<string, number>; day: number }>;
+
+  // Manufacturing / Cooking (added by cook lab feature — optional until fully implemented)
+  cookJobs?: CookJob[];
+  precursorInventory?: Record<string, number>;
+  labLevels?: Record<string, number>;
+  cookedPurity?: Record<string, number>;
+  totalCooks?: number;
+  precursorPrices?: Record<string, number>;
+
   // Dynamic cooldown keys for heat reduction items
   [key: `lastHeatReduce_${string}`]: number | undefined;
   // Serialization helper
@@ -343,12 +437,19 @@ export interface CombatActionResult {
   encounter?: EncounterType;
 }
 
+export interface EventChoice {
+  label: string;
+  effect: string;
+  params?: Record<string, any>;
+}
+
 export interface GameEvent {
   type: string;
   title: string;
   message: string;
   details?: string[];
   encounter?: EncounterType;
+  choices?: EventChoice[];
 }
 
 export interface InteractResult extends ActionResult {
