@@ -89,10 +89,10 @@ describe('travel', () => {
     expect(state.cash).toBe(cashBefore + 200);
   });
 
-  it('decreases fentanylHeat by 3', () => {
-    const state = createTestState({ fentanylHeat: 20 });
+  it('decreases heat by 3', () => {
+    const state = createTestState({ heat: 20 });
     travel(state, 'miami');
-    expect(state.fentanylHeat).toBe(17);
+    expect(state.heat).toBe(17);
   });
 
   it('deducts travel cost for international locations', () => {

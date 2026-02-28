@@ -62,8 +62,9 @@ export function createGameState(mode: string = 'classic'): GameState {
     prices,
     purity,
     priceHistory: {},
-    // Weapon
+    // Weapon & ammo
     weapon: WEAPONS[0], // fists
+    ammo: 0, // fists don't need ammo
     // Properties owned: { locationId: [propertyId, ...] }
     properties: {},
     totalPropertyIncome: 0,
@@ -73,9 +74,9 @@ export function createGameState(mode: string = 'classic'): GameState {
     dealers: Object.fromEntries(NPC_DEALERS.map(d => [d.id, { status: 'neutral', lastInteraction: 0 }])),
     loanTier: 0,
     loansRepaid: 0,
-    // Fentanyl
-    fentanylMoved: 0,
-    fentanylHeat: 0,
+    // Heat & tracking
+    totalDrugsMoved: 0,
+    heat: 0,
     governmentStrikes: 0,
     // Legacy stats
     totalBuys: 0,
@@ -196,9 +197,11 @@ export function buyDrug(state: GameState, drugId: string, quantity: number) {
   state.costBasis[drugId].totalCost += totalCost;
   state.costBasis[drugId].totalQty += quantity;
 
-  if (drugId === 'fentanyl') {
-    state.fentanylMoved += quantity;
-    state.fentanylHeat = clamp(state.fentanylHeat + quantity * 8, 0, 100);
+  // Universal heat: all drugs generate heat based on their category
+  const drug = DRUGS.find(d => d.id === drugId);
+  if (drug) {
+    state.totalDrugsMoved += quantity;
+    state.heat = clamp(state.heat + quantity * drug.heat, 0, 100);
   }
 
   const drugName = getDrugName(drugId);
@@ -237,9 +240,11 @@ export function sellDrug(state: GameState, drugId: string, quantity: number) {
     state.stats.biggestTrade = Math.max(state.stats.biggestTrade, totalRevenue);
   }
 
-  if (drugId === 'fentanyl') {
-    state.fentanylMoved += quantity;
-    state.fentanylHeat = clamp(state.fentanylHeat + quantity * 10, 0, 100);
+  // Universal heat: selling generates 1.25x the drug's base heat
+  const drug = DRUGS.find(d => d.id === drugId);
+  if (drug) {
+    state.totalDrugsMoved += quantity;
+    state.heat = clamp(state.heat + Math.round(quantity * drug.heat * 1.25), 0, 100);
   }
 
   state.highestCash = Math.max(state.highestCash, state.cash);
@@ -290,9 +295,11 @@ export function borrowLoan(state: GameState, amount: number) {
 export function depositBank(state: GameState, amount: number) {
   const deposit = Math.min(amount, state.cash);
   if (deposit <= 0) return { success: false, message: 'No cash to deposit!' };
+  const fee = Math.round(deposit * 0.3);
+  const netDeposit = deposit - fee;
   state.cash -= deposit;
-  state.bank += deposit;
-  return { success: true, message: `Deposited $${deposit.toLocaleString()}.` };
+  state.bank += netDeposit;
+  return { success: true, message: `Deposited $${netDeposit.toLocaleString()}. Your banker takes a $${fee.toLocaleString()} laundering fee (30%).` };
 }
 
 export function withdrawBank(state: GameState, amount: number) {
@@ -311,7 +318,19 @@ export function buyWeapon(state: GameState, weaponId: string) {
   if (state.weapon.id === weaponId) return { success: false, message: 'You already have this weapon.' };
   state.cash -= weapon.price;
   state.weapon = weapon;
-  return { success: true, message: `Bought ${weapon.name}. Locked and loaded.` };
+  state.ammo = weapon.ammoCapacity || 0;
+  return { success: true, message: `Bought ${weapon.name}. ${weapon.ammoCapacity ? `Loaded with ${weapon.ammoCapacity} rounds.` : 'Locked and loaded.'}` };
+}
+
+export function buyAmmo(state: GameState) {
+  const weapon = state.weapon;
+  if (!weapon.ammoCapacity) return { success: false, message: 'This weapon doesn\'t use ammo.' };
+  if (state.ammo >= weapon.ammoCapacity) return { success: false, message: 'Already fully loaded.' };
+  const cost = weapon.ammoCost || 0;
+  if (cost > state.cash) return { success: false, message: `Not enough cash! Ammo costs $${cost.toLocaleString()}.` };
+  state.cash -= cost;
+  state.ammo = weapon.ammoCapacity;
+  return { success: true, message: `Reloaded ${weapon.name}. ${weapon.ammoCapacity} rounds. Cost: $${cost.toLocaleString()}.` };
 }
 
 // ---- Actions: Buy Property ----
@@ -344,6 +363,28 @@ export function buyCityItem(state: GameState, itemId: string) {
 // Standalone function for city items
 export function applyCityItem(state: GameState, item: CityItem) {
   if (item.price > state.cash) return { success: false, message: 'Not enough cash!' };
+
+  // Pre-purchase validation (before deducting cash)
+  if (item.effect === 'heat_reduce') {
+    const cooldownKey = `lastHeatReduce_${item.id}` as keyof GameState;
+    if ((state[cooldownKey] as number | undefined) && (state.day - (state[cooldownKey] as number)) < 3) {
+      const daysLeft = 3 - (state.day - (state[cooldownKey] as number));
+      return { success: false, message: `${item.name} on cooldown. Available in ${daysLeft} day${daysLeft > 1 ? 's' : ''}.` };
+    }
+  }
+  if (item.effect === 'heal') {
+    // Max 3 medkits per day
+    if (state.lastMedkitDay === state.day && (state.medkitsUsedToday || 0) >= 3) {
+      return { success: false, message: `Max 3 medkits per day. Try again tomorrow.` };
+    }
+  }
+  if (item.effect === 'bribe_discount' && state.hasBribeKit) {
+    return { success: false, message: `Already owned.` };
+  }
+  if (item.effect === 'travel_discount' && state.hasSpeedBoat) {
+    return { success: false, message: `Already owned.` };
+  }
+
   state.cash -= item.price;
 
   switch (item.effect) {
@@ -351,27 +392,26 @@ export function applyCityItem(state: GameState, item: CityItem) {
       state.armor = Math.min(state.armor + item.value, 100);
       return { success: true, message: `${item.name} equipped! Armor: ${state.armor}` };
     case 'heat_reduce': {
-      // 3-day cooldown per item
       const cooldownKey = `lastHeatReduce_${item.id}` as keyof GameState;
-      if ((state[cooldownKey] as number | undefined) && (state.day - (state[cooldownKey] as number)) < 3) {
-        const daysLeft = 3 - (state.day - (state[cooldownKey] as number));
-        return { success: false, message: `${item.name} on cooldown. Available in ${daysLeft} day${daysLeft > 1 ? 's' : ''}.` };
-      }
       // Diminishing returns — each use is 15% less effective (min 30%)
       if (state.heatReduceUses == null) state.heatReduceUses = 0;
       const factor = Math.max(0.3, 1 - state.heatReduceUses * 0.15);
       const effectiveReduction = Math.round(item.value * factor);
-      state.fentanylHeat = clamp(state.fentanylHeat - effectiveReduction, 0, 100);
+      state.heat = clamp(state.heat - effectiveReduction, 0, 100);
       state.heatReduceUses++;
       (state as unknown as Record<string, unknown>)[cooldownKey] = state.day;
       const dimMsg = factor < 1 ? ' (Diminishing returns)' : '';
       return { success: true, message: `${item.name} used! Heat reduced by ${effectiveReduction}.${dimMsg}` };
     }
     case 'heal':
+      if (state.lastMedkitDay !== state.day) {
+        state.medkitsUsedToday = 0;
+        state.lastMedkitDay = state.day;
+      }
+      state.medkitsUsedToday = (state.medkitsUsedToday || 0) + 1;
       state.health = clamp(state.health + item.value, 0, state.maxHealth);
-      return { success: true, message: `${item.name} used! Health restored by ${item.value}.` };
+      return { success: true, message: `${item.name} used! Health restored by ${item.value}. (${state.medkitsUsedToday}/3 today)` };
     case 'bribe_discount':
-      // Stored as flag
       state.hasBribeKit = true;
       return { success: true, message: `${item.name} acquired! Bribe costs halved.` };
     case 'travel_discount':
@@ -393,14 +433,30 @@ export function hirePlug(state: GameState, plugTypeId: string) {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     type: plugTypeId,
     name: generatePlugName(),
+    location: state.location.id,
     drugId: null,
     drugQty: 0,
     earnings: 0,
     daysActive: 0,
-    status: 'idle', // idle, working, busted, fled
+    status: 'idle',
   });
 
-  return { success: true, message: `Hired ${plugType.name}. Put them to work.` };
+  return { success: true, message: `Hired ${plugType.name} in ${state.location.name}. Put them to work.` };
+}
+
+// Calculate transit days between two locations based on region distance
+function getTransitDays(fromLocationId: string, toLocationId: string): number {
+  const from = LOCATIONS.find(l => l.id === fromLocationId);
+  const to = LOCATIONS.find(l => l.id === toLocationId);
+  if (!from || !to || from.id === to.id) return 0;
+  if (from.region === to.region) return 1;
+  // Cross-region within same continent group
+  const americas = ['usa', 'latam'];
+  const eastern = ['asia', 'europe', 'africa'];
+  if ((americas.includes(from.region) && americas.includes(to.region)) ||
+      (eastern.includes(from.region) && eastern.includes(to.region))) return 2;
+  // Intercontinental
+  return 3;
 }
 
 export function assignDrugsToPlug(state: GameState, plugId: string, drugId: string, qty: number) {
@@ -426,8 +482,18 @@ export function assignDrugsToPlug(state: GameState, plugId: string, drugId: stri
   plug.drugQty = qty;
   plug.earnings = 0;
   plug.daysActive = 0;
-  plug.status = 'working';
 
+  // If player is in different city than plug, goods need transit
+  const transitDays = getTransitDays(state.location.id, plug.location);
+  if (transitDays > 0) {
+    plug.status = 'idle'; // stays idle until goods arrive
+    plug.transitDays = transitDays;
+    plug.transitFrom = state.location.id;
+    const drugName = getDrugName(drugId);
+    return { success: true, message: `Shipping ${qty} ${drugName} to ${plug.name}. Transit: ${transitDays} day${transitDays > 1 ? 's' : ''}.` };
+  }
+
+  plug.status = 'working';
   const drugName = getDrugName(drugId);
   return { success: true, message: `Gave ${qty} ${drugName} to ${plug.name}. They're on the streets.` };
 }
@@ -504,7 +570,7 @@ export function huntPlug(state: GameState, plugId: string) {
   }
 
   state.cash -= huntCost;
-  state.fentanylHeat = clamp(state.fentanylHeat + 5, 0, 100);
+  state.heat = clamp(state.heat + 5, 0, 100);
 
   if (Math.random() < 0.55) {
     // Success: recover 40-80% of stolen earnings
@@ -530,6 +596,32 @@ export function huntPlug(state: GameState, plugId: string) {
 // ---- Plug Processing (per day) ----
 function processPlugs(state: GameState): GameEvent[] {
   const messages: GameEvent[] = [];
+
+  // Process transit countdowns first
+  for (const plug of state.plugs) {
+    if (plug.transitDays && plug.transitDays > 0) {
+      plug.transitDays--;
+      if (plug.transitDays <= 0) {
+        // Interception risk: 5-15% based on heat
+        const interceptChance = 0.05 + (state.heat / 100) * 0.10;
+        if (Math.random() < interceptChance) {
+          plug.drugQty = 0;
+          plug.drugId = null;
+          plug.transitDays = undefined;
+          plug.transitFrom = undefined;
+          messages.push({ type: 'plug', title: '🚨 SHIPMENT INTERCEPTED', message: `${plug.name}'s shipment was intercepted in transit! Product lost.` });
+          continue;
+        }
+        // Arrived safely — start working
+        plug.status = 'working';
+        plug.transitDays = undefined;
+        plug.transitFrom = undefined;
+        const drugName = plug.drugId ? getDrugName(plug.drugId) : 'product';
+        messages.push({ type: 'plug', title: '📦 SHIPMENT ARRIVED', message: `${plug.name} received the ${drugName}. Now selling.` });
+      }
+      continue;
+    }
+  }
 
   for (const plug of state.plugs) {
     if (plug.status !== 'working' || !plug.drugId || plug.drugQty <= 0) continue;
@@ -665,10 +757,9 @@ export function bulkDeal(state: GameState, dealerId: string, drugId: string, qty
     if (!state.costBasis[drugId]) state.costBasis[drugId] = { totalCost: 0, totalQty: 0 };
     state.costBasis[drugId].totalCost += totalCost;
     state.costBasis[drugId].totalQty += qty;
-    if (drugId === 'fentanyl') {
-      state.fentanylMoved += qty;
-      state.fentanylHeat = clamp(state.fentanylHeat + qty * 8, 0, 100);
-    }
+    // Bulk trades generate 1.5x heat
+    state.totalDrugsMoved += qty;
+    state.heat = clamp(state.heat + Math.round(qty * drug.heat * 1.5), 0, 100);
     return { success: true, message: `Bulk bought ${qty} ${drug.name} from ${dealerData.name} at ${money(discountedPrice)} each (${Math.round((1 - dealerData.bulkDiscount) * 100)}% off!)` };
   }
   if (action === 'sell') {
@@ -759,8 +850,14 @@ export function travel(state: GameState, locationId: string) {
     state.totalPropertyIncome += dailyIncome;
   }
 
-  // Fentanyl heat decay
-  state.fentanylHeat = clamp(state.fentanylHeat - 3, 0, 100);
+  // Heat decay (-3 per day)
+  state.heat = clamp(state.heat - 3, 0, 100);
+
+  // Heat from traveling with large inventory (>50% capacity = +2 heat)
+  const totalInventory = Object.values(state.inventory).reduce((s, q) => s + q, 0);
+  if (totalInventory > state.inventorySize * 0.5) {
+    state.heat = clamp(state.heat + 2, 0, 100);
+  }
 
   // Process plugs
   const plugEvents = processPlugs(state);
@@ -836,8 +933,8 @@ export function stayNight(state: GameState) {
     state.totalPropertyIncome += dailyIncome;
   }
 
-  // Heat decay
-  state.fentanylHeat = clamp(state.fentanylHeat - 3, 0, 100);
+  // Heat decay (-3 per day)
+  state.heat = clamp(state.heat - 3, 0, 100);
 
   // Process plugs
   const plugEvents = processPlugs(state);
@@ -908,13 +1005,20 @@ export function combatAction(state: GameState, action: string) {
 
   switch (action) {
     case 'fight': {
+      // Ammo check: if weapon uses ammo and out of ammo, fall back to fists
+      const hasAmmo = !weapon.ammoCapacity || state.ammo > 0;
+      const effectiveWeapon = hasAmmo ? weapon : WEAPONS[0]; // fists fallback
+      if (weapon.ammoCapacity && state.ammo > 0) {
+        state.ammo--;
+      }
+
       // Player attacks
-      if (Math.random() < weapon.accuracy) {
-        const dmg = weapon.damage + rand(-5, 5);
+      if (Math.random() < effectiveWeapon.accuracy) {
+        const dmg = effectiveWeapon.damage + rand(-5, 5);
         combat.enemyHP -= dmg;
-        log.push(`You hit with ${weapon.name} for ${dmg} damage!`);
+        log.push(`You hit with ${effectiveWeapon.name} for ${dmg} damage!${!hasAmmo ? ' (out of ammo!)' : ''}`);
       } else {
-        log.push(`You missed with ${weapon.name}!`);
+        log.push(`You missed with ${effectiveWeapon.name}!${!hasAmmo ? ' (out of ammo!)' : ''}`);
       }
 
       // Check enemy dead
@@ -1024,8 +1128,8 @@ export function combatAction(state: GameState, action: string) {
 function processEvents(state: GameState): GameEvent[] {
   const triggered: GameEvent[] = [];
 
-  // Government strike (fentanyl heat) - only OUTSIDE the US
-  if (state.location.region !== 'usa' && state.fentanylHeat >= 70 && Math.random() < (state.fentanylHeat / 100)) {
+  // Government strike — triggers at high heat, more likely outside the US
+  if (state.heat >= 70 && Math.random() < (state.heat / 100) * (state.location.region !== 'usa' ? 1 : 0.5)) {
     const strike = pick(GOVERNMENT_STRIKE_EVENTS);
     applyGovernmentStrike(state, strike);
     triggered.push({ type: 'government_strike', ...strike });
@@ -1056,13 +1160,15 @@ function processEvents(state: GameState): GameEvent[] {
   }
 
   // Wealth events ("Mo Money Mo Problems") — one per day max, after random events
+  // Probability scales with net worth: base 12% + linear increase, capped at 40%
   if (!hadRandomEvent) {
     const netWorth = getNetWorth(state);
     if (netWorth >= 50000) {
       const eligible = WEALTH_EVENTS.filter(e => netWorth >= e.minNetWorth);
-      if (eligible.length > 0 && Math.random() < 0.12) { // 12% chance per day
+      const prob = Math.min(0.40, 0.12 + (netWorth / 10_000_000) * 0.28);
+      if (eligible.length > 0 && Math.random() < prob) {
         const wealthEvent = pick(eligible);
-        const result = applyWealthEvent(state, wealthEvent);
+        const result = applyWealthEvent(state, wealthEvent, netWorth);
         if (result) {
           triggered.push(result);
           if (state.stats) state.stats.wealthEventsTriggered = (state.stats.wealthEventsTriggered || 0) + 1;
@@ -1075,11 +1181,18 @@ function processEvents(state: GameState): GameEvent[] {
 }
 
 function applyGovernmentStrike(state: GameState, strike: GovernmentStrikeEvent): void {
-  delete state.inventory['fentanyl'];
+  // Confiscate the highest-heat drug in inventory
+  const inventoryDrugs = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
+  if (inventoryDrugs.length > 0) {
+    const sorted = inventoryDrugs
+      .map(id => ({ id, heat: DRUGS.find(d => d.id === id)?.heat || 0 }))
+      .sort((a, b) => b.heat - a.heat);
+    delete state.inventory[sorted[0].id];
+  }
   const cashLost = Math.round(state.cash * strike.cashLoss);
   state.cash -= cashLost;
   state.health = clamp(state.health - strike.healthLoss, 0, 100);
-  state.fentanylHeat = clamp(state.fentanylHeat - 40, 0, 100);
+  state.heat = clamp(state.heat - 40, 0, 100);
   state.eventsLog.push({ day: state.day, event: strike.title, cashLost, healthLost: strike.healthLoss });
 }
 
@@ -1090,13 +1203,15 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
     case 'price_multiply': {
       let targetDrug;
       if (event.targetDrugs) {
-        targetDrug = DRUGS.find(d => d.id === pick(event.targetDrugs!))!
+        targetDrug = DRUGS.find(d => d.id === pick(event.targetDrugs!));
       } else if (event.targetCategory) {
-        targetDrug = pick(DRUGS.filter(d => d.category === event.targetCategory));
+        const candidates = DRUGS.filter(d => d.category === event.targetCategory);
+        targetDrug = candidates.length > 0 ? pick(candidates) : null;
       } else {
         targetDrug = pick(DRUGS);
       }
-      state.prices[targetDrug!.id] = Math.round(state.prices[targetDrug!.id] * event.multiplier!);
+      if (!targetDrug) return null;
+      state.prices[targetDrug.id] = Math.round(state.prices[targetDrug.id] * event.multiplier!);
       result.message = event.getMessage!(targetDrug);
       break;
     }
@@ -1136,13 +1251,13 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
       break;
     }
     case 'heat_bump': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.value!, 0, 100);
+      state.heat = clamp(state.heat + event.value!, 0, 100);
       result.message = event.message!;
       result.details.push(`Federal heat +${event.value!}`);
       break;
     }
     case 'heat_reduce': {
-      state.fentanylHeat = clamp(state.fentanylHeat - event.value!, 0, 100);
+      state.heat = clamp(state.heat - event.value!, 0, 100);
       result.message = event.message!;
       result.details.push(`Federal heat -${event.value!}`);
       break;
@@ -1165,19 +1280,23 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
 }
 
 // ---- Wealth Event Application ----
-export function applyWealthEvent(state: GameState, event: WealthEvent) {
+export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?: number) {
   const result: { type: string; title: string; message: string; details: string[] } = { type: 'wealth_event', title: event.title, message: event.message, details: [] };
+
+  // Scale drain amounts with net worth tiers
+  const nw = netWorth ?? getNetWorth(state);
+  const drainScale = nw >= 10_000_000 ? 3 : nw >= 1_000_000 ? 2 : nw >= 100_000 ? 1.5 : 1;
 
   switch (event.effect) {
     case 'cash_drain': {
-      let drain = Math.round(state.cash * event.drainPct!);
+      let drain = Math.round(state.cash * event.drainPct! * drainScale);
       if (event.minDrain) drain = Math.max(drain, Math.min(event.minDrain, state.cash));
       state.cash = Math.max(0, state.cash - drain);
       result.details.push(`Lost $${drain.toLocaleString()} cash.`);
       break;
     }
     case 'bank_drain': {
-      const drain = Math.round(state.bank * event.drainPct!);
+      const drain = Math.round(state.bank * event.drainPct! * drainScale);
       state.bank = Math.max(0, state.bank - drain);
       result.details.push(`$${drain.toLocaleString()} frozen from bank account.`);
       break;
@@ -1186,9 +1305,10 @@ export function applyWealthEvent(state: GameState, event: WealthEvent) {
       const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
       if (drugIds.length === 0) return null;
       let totalLost = 0;
+      const scaledLossPct = Math.min(event.lossPct! * drainScale, 0.8);
       for (const drugId of drugIds) {
         const qty = state.inventory[drugId];
-        const lose = Math.max(1, Math.round(qty * event.lossPct!));
+        const lose = Math.max(1, Math.round(qty * scaledLossPct));
         state.inventory[drugId] -= lose;
         if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
         totalLost += lose;
@@ -1197,12 +1317,12 @@ export function applyWealthEvent(state: GameState, event: WealthEvent) {
       break;
     }
     case 'heat_spike': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount!, 0, 100);
+      state.heat = clamp(state.heat + event.heatAmount!, 0, 100);
       result.details.push(`Federal heat +${event.heatAmount!}.`);
       break;
     }
     case 'heat_spike_damage': {
-      state.fentanylHeat = clamp(state.fentanylHeat + event.heatAmount!, 0, 100);
+      state.heat = clamp(state.heat + event.heatAmount!, 0, 100);
       state.health = clamp(state.health - event.healthLoss!, 0, state.maxHealth);
       result.details.push(`Federal heat +${event.heatAmount!}. Lost ${event.healthLoss!} HP from stress.`);
       break;
@@ -1218,6 +1338,21 @@ export function applyWealthEvent(state: GameState, event: WealthEvent) {
         result.details.push(`Lost ${prop.name}. -${prop.storageBonus} storage.`);
       }
       if (state.properties[locId].length === 0) delete state.properties[locId];
+      break;
+    }
+    case 'lose_alliances': {
+      let lostCount = 0;
+      for (const dealerId of Object.keys(state.dealers)) {
+        if (state.dealers[dealerId].status === 'allied') {
+          state.dealers[dealerId].status = 'hostile';
+          lostCount++;
+        }
+      }
+      // Lose all territories
+      const lostTerritories = Object.keys(state.territories).length;
+      state.territories = {};
+      if (lostCount === 0 && lostTerritories === 0) return null;
+      result.details.push(`Lost ${lostCount} alliance${lostCount !== 1 ? 's' : ''} and ${lostTerritories} territor${lostTerritories !== 1 ? 'ies' : 'y'}.`);
       break;
     }
     default:
@@ -1267,6 +1402,18 @@ export function loadGame(): GameState | null {
     if (!state.territories) state.territories = {};
     if (state.dealersKilled == null) state.dealersKilled = 0;
     if (state.heatReduceUses == null) state.heatReduceUses = 0;
+    // Migrate fentanylHeat → heat, fentanylMoved → totalDrugsMoved
+    const legacy = state as any;
+    if (legacy.fentanylHeat != null && state.heat == null) {
+      state.heat = legacy.fentanylHeat;
+      delete legacy.fentanylHeat;
+    }
+    if (state.heat == null) state.heat = 0;
+    if (legacy.fentanylMoved != null && state.totalDrugsMoved == null) {
+      state.totalDrugsMoved = legacy.fentanylMoved;
+      delete legacy.fentanylMoved;
+    }
+    if (state.totalDrugsMoved == null) state.totalDrugsMoved = 0;
     // Stats migration
     if (!state.stats) {
       state.stats = {
@@ -1287,6 +1434,12 @@ export function loadGame(): GameState | null {
     // Ensure all NPC dealers have entries
     for (const d of NPC_DEALERS) {
       if (!state.dealers[d.id]) state.dealers[d.id] = { status: 'neutral', lastInteraction: 0 };
+    }
+    // Migrate ammo
+    if (state.ammo == null) state.ammo = 0;
+    // Migrate plugs: add location if missing
+    for (const plug of state.plugs || []) {
+      if (!plug.location) plug.location = state.location.id;
     }
     return state;
   } catch { return null; }

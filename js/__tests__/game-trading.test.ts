@@ -60,11 +60,18 @@ describe('buyDrug', () => {
     expect(state.cash).toBe(100000 - 1260);
   });
 
-  it('increases fentanylHeat for fentanyl purchases', () => {
+  it('increases heat for fentanyl purchases (highest heat drug)', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'fentanyl', 3);
-    // fentanylHeat += quantity * 8 = 3 * 8 = 24
-    expect(state.fentanylHeat).toBe(24);
+    // fentanyl heat=15, so 3 * 15 = 45
+    expect(state.heat).toBe(45);
+  });
+
+  it('increases heat for all drugs based on category', () => {
+    const state = createTestState({ cash: 500000 });
+    buyDrug(state, 'weed', 5);
+    // weed heat=1, so 5 * 1 = 5
+    expect(state.heat).toBe(5);
   });
 
   it('adds to existing inventory quantity', () => {
@@ -153,11 +160,18 @@ describe('sellDrug', () => {
     expect(state.cash).toBe(2000 + 784);
   });
 
-  it('increases fentanylHeat for fentanyl', () => {
+  it('increases heat for fentanyl sales (1.25x multiplier)', () => {
     const state = createTestState({ inventory: { fentanyl: 2 } });
     sellDrug(state, 'fentanyl', 2);
-    // fentanylHeat += quantity * 10 = 2 * 10 = 20
-    expect(state.fentanylHeat).toBe(20);
+    // fentanyl heat=15, selling = round(2 * 15 * 1.25) = 38
+    expect(state.heat).toBe(38);
+  });
+
+  it('increases heat for all drug sales', () => {
+    const state = createTestState({ inventory: { weed: 3 } });
+    sellDrug(state, 'weed', 3);
+    // weed heat=1, selling = round(3 * 1 * 1.25) = 4
+    expect(state.heat).toBe(4);
   });
 
   it('updates highestCash when cash exceeds current highest', () => {

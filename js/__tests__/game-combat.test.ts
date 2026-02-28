@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { combatAction } from '../../js/game.ts';
+import { combatAction, buyAmmo } from '../../js/game.ts';
+import { WEAPONS } from '../../js/data.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed, mockRandomSequence } from './helpers/mock-random.ts';
 
@@ -203,5 +204,87 @@ describe('combatAction — bribe', () => {
     expect(result!.result).toBe('continue');
     expect(state.combat).not.toBeNull();
     expect(state.cash).toBe(2); // cash untouched
+  });
+});
+
+// ─── ammo system ──────────────────────────────────────────────────
+
+describe('combatAction — ammo system', () => {
+  it('consumes 1 ammo per fight action', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = combatState({ weapon: pistol, ammo: 5 });
+    // 0.1 (hit), 0.5 (rand dmg), 0.9 (enemy misses)
+    mockRandomSequence([0.1, 0.5, 0.9]);
+    combatAction(state, 'fight');
+    expect(state.ammo).toBe(4);
+  });
+
+  it('falls back to fists when out of ammo', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = combatState({ weapon: pistol, ammo: 0 });
+    // 0.1 (hit check < fists accuracy 0.6), 0.5 (rand(-5,5)→0 → dmg=5),
+    // 0.9 (enemy misses)
+    mockRandomSequence([0.1, 0.5, 0.9]);
+    const result = combatAction(state, 'fight');
+    // Should mention "out of ammo" in log
+    expect(result!.log.some((l: string) => l.includes('out of ammo'))).toBe(true);
+    // Fists damage = 5 + 0 = 5, not pistol's 30
+    expect(state.combat!.enemyHP).toBe(45); // 50 - 5
+    // Ammo stays at 0
+    expect(state.ammo).toBe(0);
+  });
+
+  it('fists weapon does not consume ammo (no ammoCapacity)', () => {
+    const state = combatState({ ammo: 0 }); // fists by default
+    // 0.1 (hit), 0.5 (dmg rand), 0.9 (enemy misses)
+    mockRandomSequence([0.1, 0.5, 0.9]);
+    const result = combatAction(state, 'fight');
+    expect(result!.log.some((l: string) => l.includes('out of ammo'))).toBe(false);
+    expect(state.ammo).toBe(0);
+  });
+
+  it('last round of ammo still fires with weapon damage', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = combatState({ weapon: pistol, ammo: 1 });
+    state.combat!.enemyHP = 100;
+    // 0.1 (hit), 0.5 (rand(-5,5)→0 → dmg=30), 0.9 (enemy misses)
+    mockRandomSequence([0.1, 0.5, 0.9]);
+    combatAction(state, 'fight');
+    expect(state.combat!.enemyHP).toBe(70); // 100 - 30
+    expect(state.ammo).toBe(0);
+  });
+});
+
+// ─── buyAmmo ──────────────────────────────────────────────────────
+
+describe('buyAmmo', () => {
+  it('reloads weapon to full capacity and deducts cost', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = createTestState({ weapon: pistol, ammo: 3, cash: 5000 });
+    const result = buyAmmo(state);
+    expect(result.success).toBe(true);
+    expect(state.ammo).toBe(12); // pistol ammoCapacity
+    expect(state.cash).toBe(4800); // 5000 - 200 ammoCost
+  });
+
+  it('fails when weapon has no ammoCapacity (fists)', () => {
+    const state = createTestState({ cash: 5000 }); // fists
+    const result = buyAmmo(state);
+    expect(result.success).toBe(false);
+  });
+
+  it('fails when already fully loaded', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = createTestState({ weapon: pistol, ammo: 12, cash: 5000 });
+    const result = buyAmmo(state);
+    expect(result.success).toBe(false);
+  });
+
+  it('fails when insufficient cash', () => {
+    const pistol = WEAPONS.find(w => w.id === 'pistol')!;
+    const state = createTestState({ weapon: pistol, ammo: 0, cash: 50 });
+    const result = buyAmmo(state);
+    expect(result.success).toBe(false);
+    expect(state.cash).toBe(50); // unchanged
   });
 });

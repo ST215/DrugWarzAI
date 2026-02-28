@@ -95,12 +95,14 @@ describe('borrowLoan', () => {
 });
 
 describe('depositBank', () => {
-  it('moves cash to bank', () => {
+  it('moves cash to bank with 30% laundering fee', () => {
     const state = createTestState(); // cash=2000, bank=0
     const result = depositBank(state, 800);
     expect(result.success).toBe(true);
-    expect(state.cash).toBe(1200);
-    expect(state.bank).toBe(800);
+    expect(state.cash).toBe(1200); // 2000 - 800
+    // fee = round(800 * 0.3) = 240, net = 560
+    expect(state.bank).toBe(560);
+    expect(result.message).toMatch(/laundering fee/);
   });
 
   it('caps deposit at available cash', () => {
@@ -108,7 +110,8 @@ describe('depositBank', () => {
     const result = depositBank(state, 5000);
     expect(result.success).toBe(true);
     expect(state.cash).toBe(0);
-    expect(state.bank).toBe(2000);
+    // fee = round(2000 * 0.3) = 600, net = 1400
+    expect(state.bank).toBe(1400);
   });
 
   it('fails when player has no cash', () => {

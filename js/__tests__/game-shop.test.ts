@@ -41,6 +41,19 @@ describe('buyWeapon', () => {
     expect(state.weapon.damage).toBe(60);
     expect(state.cash).toBe(50000 - 25000);
   });
+
+  it('sets ammo to weapon ammoCapacity on purchase', () => {
+    const state = createTestState({ cash: 10000 });
+    buyWeapon(state, 'pistol');
+    expect(state.ammo).toBe(12); // pistol ammoCapacity
+  });
+
+  it('sets ammo to 0 for fists (no ammoCapacity)', () => {
+    const state = createTestState({ cash: 10000 });
+    // fists is WEAPONS[0] — has no ammoCapacity
+    expect(state.weapon.id).toBe('fists');
+    expect(state.ammo).toBe(0);
+  });
 });
 
 // ---- buyProperty ----
@@ -118,20 +131,20 @@ describe('applyCityItem', () => {
     expect(state.armor).toBe(100);
   });
 
-  it('heat_reduce effect: reduces fentanylHeat', () => {
-    const state = createTestState({ cash: 5000, fentanylHeat: 50 });
+  it('heat_reduce effect: reduces heat', () => {
+    const state = createTestState({ cash: 5000, heat: 50 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
     const result = applyCityItem(state, item as any);
     expect(result.success).toBe(true);
-    expect(state.fentanylHeat).toBe(40);
+    expect(state.heat).toBe(40);
     expect(state.cash).toBe(4000);
   });
 
   it('heat_reduce: 3-day cooldown per item', () => {
-    const state = createTestState({ cash: 10000, fentanylHeat: 50, day: 1 });
+    const state = createTestState({ cash: 10000, heat: 50, day: 1 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
     applyCityItem(state, item as any);
-    expect(state.fentanylHeat).toBe(40);
+    expect(state.heat).toBe(40);
 
     // Same day — should fail (cooldown)
     const result2 = applyCityItem(state, item as any);
@@ -149,19 +162,19 @@ describe('applyCityItem', () => {
   });
 
   it('heat_reduce: diminishing returns (15% less per use)', () => {
-    const state = createTestState({ cash: 100000, fentanylHeat: 80 });
+    const state = createTestState({ cash: 100000, heat: 80 });
     const item = { id: 'burner', name: 'Burner Phone', price: 1000, effect: 'heat_reduce', value: 10 };
 
     // First use: 100% effectiveness → reduce by 10
     applyCityItem(state, item as any);
-    expect(state.fentanylHeat).toBe(70);
+    expect(state.heat).toBe(70);
     expect(state.heatReduceUses).toBe(1);
 
     // Advance day past cooldown for second use
     state.day = 5;
     // Second use: 85% effectiveness → reduce by round(10 * 0.85) = 9
     applyCityItem(state, item as any);
-    expect(state.fentanylHeat).toBe(61); // 70 - 9
+    expect(state.heat).toBe(61); // 70 - 9
     expect(state.heatReduceUses).toBe(2);
   });
 
@@ -190,5 +203,32 @@ describe('applyCityItem', () => {
     expect(result.success).toBe(true);
     expect(state.hasSpeedBoat).toBe(true);
     expect(state.cash).toBe(5000);
+  });
+
+  it('medkit: max 3 per day limit', () => {
+    const state = createTestState({ cash: 50000, health: 30 });
+    const item = { id: 'medkit', name: 'Med Kit', price: 2000, effect: 'heal', value: 20 };
+    expect(applyCityItem(state, item as any).success).toBe(true); // 1st
+    expect(applyCityItem(state, item as any).success).toBe(true); // 2nd
+    expect(applyCityItem(state, item as any).success).toBe(true); // 3rd
+    const result4 = applyCityItem(state, item as any);
+    expect(result4.success).toBe(false);
+    expect(result4.message).toMatch(/max 3/i);
+  });
+
+  it('bribe_discount: cannot re-purchase when already owned', () => {
+    const state = createTestState({ cash: 20000, hasBribeKit: true });
+    const item = { id: 'bribe_kit', name: 'Bribe Kit', price: 5000, effect: 'bribe_discount', value: 0.5 };
+    const result = applyCityItem(state, item as any);
+    expect(result.success).toBe(false);
+    expect(state.cash).toBe(20000); // no charge
+  });
+
+  it('travel_discount: cannot re-purchase when already owned', () => {
+    const state = createTestState({ cash: 30000, hasSpeedBoat: true });
+    const item = { id: 'speed_boat', name: 'Speed Boat', price: 15000, effect: 'travel_discount', value: 0.5 };
+    const result = applyCityItem(state, item as any);
+    expect(result.success).toBe(false);
+    expect(state.cash).toBe(30000); // no charge
   });
 });

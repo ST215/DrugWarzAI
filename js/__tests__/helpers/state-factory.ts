@@ -37,6 +37,7 @@ export function createTestState(overrides: Record<string, any> = {}) {
     purity,
     priceHistory: {},
     weapon: WEAPONS[0], // fists
+    ammo: 0,
     properties: {},
     totalPropertyIncome: 0,
     plugs: [],
@@ -45,8 +46,8 @@ export function createTestState(overrides: Record<string, any> = {}) {
     ),
     loanTier: 0,
     loansRepaid: 0,
-    fentanylMoved: 0,
-    fentanylHeat: 0,
+    totalDrugsMoved: 0,
+    heat: 0,
     governmentStrikes: 0,
     totalBuys: 0,
     totalSells: 0,

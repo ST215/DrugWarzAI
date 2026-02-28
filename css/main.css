@@ -340,6 +340,8 @@ body {
 .bloomberg-change { font-size: 0.75rem; font-family: var(--font-mono); font-weight: 600; }
 .change-up { color: var(--green); }
 .change-down { color: var(--red); }
+.change-label { font-size: 0.65rem; color: var(--text-muted); font-weight: 400; }
+.mobile-pnl { display: none; font-size: 0.75rem; font-family: var(--font-mono); font-weight: 700; }
 
 .bloomberg-trend { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .bloomberg-range { font-size: 0.7rem; font-family: var(--font-mono); color: var(--text-muted); white-space: nowrap; }
@@ -425,7 +427,7 @@ body {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
 }
-.location-card.current { opacity: 0.4; cursor: default; transform: none; }
+.location-card.current { opacity: 0.5; cursor: default; transform: none; }
 .location-card.current::after {
   content: 'HERE';
   position: absolute;
@@ -435,6 +437,7 @@ body {
   font-weight: 700;
   color: var(--green);
   letter-spacing: 0.1em;
+  z-index: 2;
 }
 
 .location-name { font-size: 1.05rem; font-weight: 700; margin-bottom: 2px; }
@@ -648,6 +651,10 @@ body {
   text-align: center;
   gap: var(--space-lg);
   min-height: 100vh;
+  max-height: 100vh;
+  overflow-y: auto;
+  padding: var(--space-lg) var(--space-md);
+  box-sizing: border-box;
 }
 .gameover-title { font-size: clamp(2rem, 6vw, 3.5rem); font-weight: 900; color: var(--red); }
 .gameover-reason { font-size: 1rem; color: var(--text-secondary); }
@@ -759,7 +766,7 @@ body {
   position: relative;
   width: 100%;
   height: 200px;
-  background: #0a0e17;
+  background: #0a0e17 url('../assets/map-world.webp') 0 0 / 100% 100% no-repeat;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   overflow: hidden;
@@ -875,6 +882,8 @@ body {
   .market-table td:nth-child(3),
   .market-table th:nth-child(4),
   .market-table td:nth-child(4) { display: none; }
+  /* Show compact P&L in price cell when position column is hidden */
+  .mobile-pnl { display: inline-block; }
   .finance-grid { grid-template-columns: 1fr; }
   .location-grid { grid-template-columns: 1fr 1fr; }
   .mode-cards { grid-template-columns: 1fr; }
@@ -894,6 +903,8 @@ body {
   .qty-input { width: 48px; height: 40px; min-height: 40px; font-size: 0.8rem; }
   .market-table { font-size: 0.85rem; }
   .nav-btn { font-size: 0.8rem; padding: 6px 12px; min-height: 40px; }
+  .gameover-stats { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: var(--space-sm); }
+  .stat-value { font-size: 1.1rem; }
 }
 
 @media (max-width: 380px) {

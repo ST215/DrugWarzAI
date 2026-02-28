@@ -35,6 +35,8 @@ export interface Weapon {
   accuracy: number;
   price: number;
   description: string;
+  ammoCapacity?: number;
+  ammoCost?: number;
 }
 
 export interface Property {
@@ -209,6 +211,7 @@ export interface PlugInstance {
   id: string;
   type: string;
   name: string;
+  location: string;
   drugId: string | null;
   drugQty: number;
   earnings: number;
@@ -216,6 +219,8 @@ export interface PlugInstance {
   status: 'idle' | 'working' | 'busted' | 'fled';
   stolenEarnings?: number;
   huntAvailable?: boolean;
+  transitDays?: number;
+  transitFrom?: string;
 }
 
 export interface CombatState {
@@ -282,14 +287,15 @@ export interface GameState {
   purity: Record<string, number>;
   priceHistory: Record<string, number[]>;
   weapon: Weapon;
+  ammo: number;
   properties: Record<string, string[]>;
   totalPropertyIncome: number;
   plugs: PlugInstance[];
   dealers: Record<string, DealerState>;
   loanTier: number;
   loansRepaid: number;
-  fentanylMoved: number;
-  fentanylHeat: number;
+  totalDrugsMoved: number;
+  heat: number;
   governmentStrikes: number;
   totalBuys: number;
   totalSells: number;
@@ -311,6 +317,8 @@ export interface GameState {
   currentInterestRate?: number | null;
   hasBribeKit?: boolean;
   hasSpeedBoat?: boolean;
+  medkitsUsedToday?: number;
+  lastMedkitDay?: number;
   // Dynamic cooldown keys for heat reduction items
   [key: `lastHeatReduce_${string}`]: number | undefined;
   // Serialization helper

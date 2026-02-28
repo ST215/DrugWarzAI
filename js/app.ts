@@ -6,7 +6,7 @@ import type { GameState, GameEvent } from './types.ts';
 
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
-  buyWeapon, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
+  buyWeapon, buyAmmo, buyProperty, applyCityItem, hirePlug, assignDrugsToPlug, collectFromPlug, autoAssignPlugs,
   combatAction, saveGame, loadGame, deleteSave, getHighScores, addHighScore, calculateScore,
   interactDealer, payTribute, bulkDeal, borrowLoan, huntPlug,
 } from './game.ts';
@@ -153,7 +153,7 @@ function renderTab(): void {
   const handlers = {
     onBuy: handleBuy, onSell: handleSell, onTravel: handleTravel, onStayNight: handleStayNight,
     onDeposit: handleDeposit, onWithdraw: handleWithdraw, onPayDebt: handlePayDebt,
-    onBuyWeapon: handleBuyWeapon, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
+    onBuyWeapon: handleBuyWeapon, onBuyAmmo: handleBuyAmmo, onBuyProperty: handleBuyProperty, onBuyItem: handleBuyItem,
     onHirePlug: handleHirePlug, onAssignPlug: handleAssignPlug, onCollectPlug: handleCollectPlug,
     onAutoAssign: handleAutoAssign,
     onDealerInteract: handleDealerInteract, onPayTribute: handlePayTribute, onBulkDeal: handleBulkDeal,
@@ -329,6 +329,13 @@ function handlePayDebt(amount: number): void {
 function handleBuyWeapon(weaponId: string): void {
   if (!state) return;
   const r = buyWeapon(state, weaponId);
+  showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
+  renderGame();
+}
+function handleBuyAmmo(): void {
+  if (!state) return;
+  const r = buyAmmo(state);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
   if (r.success) playBuy();
   renderGame();

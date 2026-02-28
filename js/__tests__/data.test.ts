@@ -301,7 +301,7 @@ describe('WEALTH_EVENTS', () => {
   });
 
   it('all wealth events have a valid effect type', () => {
-    const validEffects = ['cash_drain', 'bank_drain', 'inventory_loss', 'heat_spike', 'heat_spike_damage', 'lose_property'];
+    const validEffects = ['cash_drain', 'bank_drain', 'inventory_loss', 'heat_spike', 'heat_spike_damage', 'lose_property', 'lose_alliances'];
     for (const event of WEALTH_EVENTS) {
       expect(validEffects).toContain(event.effect);
     }

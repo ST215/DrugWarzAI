@@ -343,11 +343,11 @@ export const WEAPONS: readonly Weapon[] = [
   { id: 'fists', name: 'Fists', emoji: '👊', damage: 5, accuracy: 0.6, price: 0, description: 'Your bare hands.' },
   { id: 'knife', name: 'Switchblade', emoji: '🔪', damage: 12, accuracy: 0.7, price: 500, description: 'Close range. Quiet.' },
   { id: 'bat', name: 'Baseball Bat', emoji: '🏏', damage: 18, accuracy: 0.75, price: 800, description: 'Louisville slugger.' },
-  { id: 'pistol', name: '9mm Pistol', emoji: '🔫', damage: 30, accuracy: 0.65, price: 3000, description: 'Standard issue street piece.' },
-  { id: 'shotgun', name: 'Sawed-Off', emoji: '💥', damage: 50, accuracy: 0.55, price: 8000, description: 'Devastating up close.' },
-  { id: 'uzi', name: 'Uzi', emoji: '🔫', damage: 40, accuracy: 0.5, price: 12000, description: 'Spray and pray.' },
-  { id: 'ak47', name: 'AK-47', emoji: '🔫', damage: 60, accuracy: 0.6, price: 25000, description: 'Reliable. Deadly.' },
-  { id: 'rpg', name: 'RPG', emoji: '🚀', damage: 100, accuracy: 0.4, price: 50000, description: 'For when subtlety is dead.' },
+  { id: 'pistol', name: '9mm Pistol', emoji: '🔫', damage: 30, accuracy: 0.65, price: 3000, description: 'Standard issue street piece.', ammoCapacity: 12, ammoCost: 200 },
+  { id: 'shotgun', name: 'Sawed-Off', emoji: '💥', damage: 50, accuracy: 0.55, price: 8000, description: 'Devastating up close.', ammoCapacity: 6, ammoCost: 400 },
+  { id: 'uzi', name: 'Uzi', emoji: '🔫', damage: 40, accuracy: 0.5, price: 12000, description: 'Spray and pray.', ammoCapacity: 30, ammoCost: 350 },
+  { id: 'ak47', name: 'AK-47', emoji: '🔫', damage: 60, accuracy: 0.6, price: 25000, description: 'Reliable. Deadly.', ammoCapacity: 20, ammoCost: 500 },
+  { id: 'rpg', name: 'RPG', emoji: '🚀', damage: 100, accuracy: 0.4, price: 50000, description: 'For when subtlety is dead.', ammoCapacity: 3, ammoCost: 2000 },
 ];
 
 // ---- STASH HOUSES & CITY PURCHASES ----
@@ -725,32 +725,32 @@ export const GOVERNMENT_STRIKE_EVENTS: readonly GovernmentStrikeEvent[] = [
   {
     id: 'military_strike',
     title: '🚨 MILITARY STRIKE 🚨',
-    message: 'Military forces have been tracking your fentanyl operation! Armed soldiers storming your position!',
-    effect: 'lose_all_fentanyl',
+    message: 'Military forces have been tracking your operation! Armed soldiers storming your position!',
+    effect: 'confiscate_hottest',
     cashLoss: 0.4,
     healthLoss: 25,
   },
   {
     id: 'airstrike',
     title: '🚁 AIRSTRIKE INCOMING 🚁',
-    message: 'Your fentanyl stockpile was spotted by surveillance. An airstrike obliterated your stash!',
-    effect: 'lose_all_fentanyl',
+    message: 'Your stockpile was spotted by surveillance. An airstrike obliterated your stash!',
+    effect: 'confiscate_hottest',
     cashLoss: 0.5,
     healthLoss: 35,
   },
   {
     id: 'international_task_force',
     title: '⚖️ INTERPOL RAID ⚖️',
-    message: 'An international task force kicked down your door! All fentanyl seized!',
-    effect: 'lose_all_fentanyl',
+    message: 'An international task force kicked down your door! Hottest product seized!',
+    effect: 'confiscate_hottest',
     cashLoss: 0.6,
     healthLoss: 15,
   },
   {
     id: 'cartel_hit',
     title: '💀 CARTEL CONTRACT 💀',
-    message: 'A cartel put a hit on you for moving fentanyl on their turf!',
-    effect: 'lose_all_fentanyl',
+    message: 'A cartel put a hit on you for moving product on their turf!',
+    effect: 'confiscate_hottest',
     cashLoss: 0.3,
     healthLoss: 50,
   },
@@ -1073,32 +1073,32 @@ export const FLAVOR_MESSAGES: FlavorMessages = {
   ],
 };
 
-// ---- LOCATION COORDINATES (normalized 0-100 grid for travel map) ----
+// ---- LOCATION COORDINATES (hand-mapped to CartoDB dark map via scripts/map-coords.html) ----
 export const LOCATION_COORDS: Record<string, { x: number; y: number }> = {
   // USA
-  miami:    { x: 30, y: 55 },
-  nyc:      { x: 32, y: 35 },
-  la:       { x: 10, y: 42 },
-  chicago:  { x: 25, y: 35 },
-  detroit:  { x: 27, y: 32 },
-  atlanta:  { x: 28, y: 48 },
-  houston:  { x: 20, y: 55 },
-  portland: { x: 8,  y: 28 },
+  miami:     { x: 25.33, y: 56.22 },
+  nyc:       { x: 26.92, y: 42.22 },
+  la:        { x: 11.67, y: 47.56 },
+  chicago:   { x: 22.42, y: 39.56 },
+  detroit:   { x: 23.33, y: 39.33 },
+  atlanta:   { x: 23.75, y: 49.11 },
+  houston:   { x: 19.92, y: 53.11 },
+  portland:  { x: 10.58, y: 35.78 },
   // Latin America
-  medellin: { x: 25, y: 70 },
-  bogota:   { x: 24, y: 68 },
-  caracas:  { x: 30, y: 65 },
-  tijuana:  { x: 10, y: 50 },
-  sinaloa:  { x: 12, y: 52 },
+  medellin:  { x: 27.17, y: 77.78 },
+  bogota:    { x: 27.92, y: 79.56 },
+  caracas:   { x: 30.58, y: 75.78 },
+  tijuana:   { x: 12.92, y: 51.56 },
+  sinaloa:   { x: 14.67, y: 55.11 },
   // Middle East / Asia
-  kabul:    { x: 68, y: 35 },
-  kandahar: { x: 66, y: 38 },
-  bangkok:  { x: 78, y: 55 },
+  kabul:     { x: 78.33, y: 49.33 },
+  kandahar:  { x: 77.25, y: 51.78 },
+  bangkok:   { x: 89.67, y: 70 },
   // Europe
-  amsterdam: { x: 48, y: 25 },
-  marseille: { x: 48, y: 32 },
+  amsterdam: { x: 55.92, y: 26 },
+  marseille: { x: 56.25, y: 37.11 },
   // Africa
-  lagos:    { x: 47, y: 58 },
+  lagos:     { x: 55.25, y: 77.11 },
 };
 
 // ---- WEALTH-SCALING EVENTS ("Mo Money Mo Problems") ----
@@ -1196,6 +1196,40 @@ export const WEALTH_EVENTS: readonly WealthEvent[] = [
     heatAmount: 40,
     healthLoss: 15,
   },
+  // $10M+ mega-wealth events
+  {
+    id: 'interpol_investigation',
+    title: '🌐 INTERPOL INVESTIGATION',
+    message: 'Interpol has flagged your operation across multiple countries. Heat is off the charts.',
+    minNetWorth: 10000000,
+    effect: 'heat_spike_damage',
+    heatAmount: 50,
+    healthLoss: 10,
+  },
+  {
+    id: 'cartel_betrayal',
+    title: '🐍 CARTEL BETRAYAL',
+    message: 'Your allied dealers turned on you. All alliances broken, territories lost.',
+    minNetWorth: 10000000,
+    effect: 'lose_alliances',
+  },
+  {
+    id: 'senate_hearing',
+    title: '🏛️ SENATE HEARING',
+    message: 'You\'ve been named in a Senate hearing on drug trafficking. The heat is unbearable.',
+    minNetWorth: 10000000,
+    effect: 'heat_spike',
+    heatAmount: 50,
+  },
+  {
+    id: 'mega_asset_seizure',
+    title: '💰 MEGA ASSET SEIZURE',
+    message: 'Federal agents seized a massive chunk of your empire. Properties raided, cash confiscated.',
+    minNetWorth: 10000000,
+    effect: 'cash_drain',
+    drainPct: 0.20,
+    minDrain: 500000,
+  },
 ];
 
 export const GAME_CONFIG: Record<string, GameModeConfig> = {
@@ -1268,11 +1302,11 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     title: 'Heat Reduction',
-    content: `Burner Phones and Fake IDs reduce Federal Heat, but they have a 3-day cooldown per item and suffer diminishing returns. Each use becomes 15% less effective (minimum 30% effectiveness). Don't rely on spamming cheap items — manage heat strategically by avoiding fentanyl or laying low.`,
+    content: `Burner Phones and Fake IDs reduce Federal Heat, but they have a 3-day cooldown per item and suffer diminishing returns. Each use becomes 15% less effective (minimum 30% effectiveness). Don't rely on spamming cheap items — manage heat strategically by trading low-heat drugs or laying low.`,
   },
   {
     title: 'Federal Heat & Government Strikes',
-    content: `Moving fentanyl builds Federal Heat. When heat is high (70%+), you risk a Government Strike — military raids that seize all your fentanyl, take your cash, and hurt your health. Heat decays slowly over time. Government strikes only happen outside the US.`,
+    content: `Every drug trade builds Federal Heat — low-risk drugs (weed, shrooms) add minimal heat, while extreme drugs (fentanyl) add the most. Selling generates 25% more heat than buying. Bulk trades generate 50% more heat. Traveling with a heavy inventory adds extra heat. When heat is high (70%+), you risk a Government Strike — raids that seize your highest-heat product, take your cash, and hurt your health. Heat decays by 3 per day. Strikes are more likely outside the US.`,
   },
   {
     title: 'Stats & Analytics',
@@ -1284,7 +1318,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     title: 'Bank',
-    content: `Deposit cash in the bank to keep it safe. Cash on hand can be lost to muggings, police, wealth events, and other dangers. The bank is mostly secure (though asset freezes can hit at $1M+). Withdraw when you need it.`,
+    content: `Deposit cash in the bank to keep it safe — but your banker takes a 30% laundering fee on every deposit. Cash on hand can be lost to muggings, police, wealth events, and other dangers. The bank is mostly secure (though asset freezes can hit at $1M+). Withdraw when you need it. The fee makes banking a deliberate choice: protect your money vs. lose 30%.`,
   },
   {
     title: 'Scoring',

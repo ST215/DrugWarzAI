@@ -104,6 +104,26 @@ describe('assignDrugsToPlug', () => {
     expect(result.success).toBe(false);
     expect(state.inventory.weed).toBe(3); // unchanged
   });
+
+  it('binds plug to hiring city', () => {
+    const state = createTestState({ cash: 5000 });
+    hirePlug(state, 'runner');
+    expect(state.plugs[0].location).toBe('atlanta');
+  });
+
+  it('sets transit when assigning to plug in different city', () => {
+    const state = createTestState({ cash: 5000, inventory: { weed: 10 } });
+    hirePlug(state, 'runner');
+    // Move player to a different USA city
+    const miami = { id: 'miami', name: 'Miami', description: '', region: 'usa', color: '', dangerLevel: 5, travelCost: 0 };
+    state.location = miami as any;
+    const plugId = state.plugs[0].id;
+    const result = assignDrugsToPlug(state, plugId, 'weed', 5);
+    expect(result.success).toBe(true);
+    expect(result.message).toMatch(/transit/i);
+    expect(state.plugs[0].transitDays).toBe(1); // same region = 1 day
+    expect(state.plugs[0].status).toBe('idle'); // not working yet
+  });
 });
 
 describe('autoAssignPlugs', () => {
@@ -213,14 +233,14 @@ describe('huntPlug', () => {
     mockRandomFixed(0.1);
     const state = createTestState({
       cash: 20000,
-      fentanylHeat: 10,
+      heat: 10,
       plugs: [makeFledPlug()],
     });
     const result = huntPlug(state, 'fled1');
     expect(result.success).toBe(true);
     // cash = 20000 - 2300 + 4400 = 22100
     expect(state.cash).toBe(22100);
-    expect(state.fentanylHeat).toBe(15);
+    expect(state.heat).toBe(15);
     expect(state.plugs).toHaveLength(0); // plug removed
   });
 
@@ -230,14 +250,14 @@ describe('huntPlug', () => {
     mockRandomFixed(0.9);
     const state = createTestState({
       cash: 20000,
-      fentanylHeat: 0,
+      heat: 0,
       plugs: [makeFledPlug()],
     });
     const result = huntPlug(state, 'fled1');
     expect(result.success).toBe(true); // action succeeded, outcome bad
     // cash = 20000 - 4700 = 15300
     expect(state.cash).toBe(15300);
-    expect(state.fentanylHeat).toBe(5);
+    expect(state.heat).toBe(5);
     expect(state.plugs).toHaveLength(0); // plug removed anyway
   });
 

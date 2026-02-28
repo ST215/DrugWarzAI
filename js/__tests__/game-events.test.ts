@@ -98,9 +98,9 @@ describe('applyRandomEvent', () => {
     expect(state.inventorySize).toBe(60);
   });
 
-  it('heat_bump increases fentanylHeat', () => {
+  it('heat_bump increases heat', () => {
     mockRandomFixed(0.0);
-    const state = createTestState({ fentanylHeat: 20 });
+    const state = createTestState({ heat: 20 });
 
     const event = {
       type: 'random',
@@ -112,12 +112,12 @@ describe('applyRandomEvent', () => {
 
     const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
-    expect(state.fentanylHeat).toBe(35);
+    expect(state.heat).toBe(35);
   });
 
-  it('heat_reduce decreases fentanylHeat', () => {
+  it('heat_reduce decreases heat', () => {
     mockRandomFixed(0.0);
-    const state = createTestState({ fentanylHeat: 40 });
+    const state = createTestState({ heat: 40 });
 
     const event = {
       type: 'random',
@@ -129,7 +129,7 @@ describe('applyRandomEvent', () => {
 
     const result = applyRandomEvent(state, event as any);
     expect(result).not.toBeNull();
-    expect(state.fentanylHeat).toBe(30);
+    expect(state.heat).toBe(30);
   });
 
   it('lose_specific_drug removes drug from inventory', () => {
@@ -215,17 +215,18 @@ describe('applyWealthEvent', () => {
       message: 'Cops raided your stash!',
     };
 
-    const result = applyWealthEvent(state, event as any);
+    const result = applyWealthEvent(state, event as any, 50000);
     expect(result).not.toBeNull();
+    // netWorth < 100k → drainScale=1, lossPct=0.5
     // weed: lose max(1, round(20*0.5)) = 10 → remaining 10
     // cocaine: lose max(1, round(10*0.5)) = 5 → remaining 5
     expect(state.inventory['weed']).toBe(10);
     expect(state.inventory['cocaine']).toBe(5);
   });
 
-  it('heat_spike increases fentanylHeat', () => {
+  it('heat_spike increases heat', () => {
     mockRandomFixed(0.0);
-    const state = createTestState({ fentanylHeat: 10 });
+    const state = createTestState({ heat: 10 });
 
     const event = {
       title: 'Federal Investigation',
@@ -236,7 +237,7 @@ describe('applyWealthEvent', () => {
 
     const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
-    expect(state.fentanylHeat).toBe(35);
+    expect(state.heat).toBe(35);
   });
 
   it('lose_property removes a property and reduces inventorySize', () => {

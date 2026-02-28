@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<title>Map Coordinate Picker</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; color: #e0e0e0; font-family: monospace; padding: 20px; }
+  h1 { font-size: 1.2rem; margin-bottom: 10px; }
+  .instructions { color: #888; margin-bottom: 15px; font-size: 0.85rem; }
+  .map-container {
+    position: relative;
+    display: inline-block;
+    border: 2px solid #444;
+    cursor: crosshair;
+  }
+  .map-container img {
+    display: block;
+    width: 1200px;
+    height: auto;
+  }
+  .marker {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    background: #ff4444;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .marker-label {
+    position: absolute;
+    transform: translate(-50%, -150%);
+    background: rgba(0,0,0,0.8);
+    color: #0f0;
+    padding: 2px 6px;
+    font-size: 0.7rem;
+    border-radius: 3px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .crosshair-h, .crosshair-v {
+    position: absolute;
+    background: rgba(255,255,0,0.3);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .crosshair-h { left: 0; right: 0; height: 1px; }
+  .crosshair-v { top: 0; bottom: 0; width: 1px; }
+  .coords-display {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    background: #111;
+    border: 1px solid #444;
+    padding: 10px 15px;
+    font-size: 0.9rem;
+    z-index: 10;
+    min-width: 200px;
+  }
+  .coords-display .live { color: #ff0; font-size: 1.1rem; }
+  .sidebar {
+    position: fixed;
+    top: 80px;
+    right: 10px;
+    background: #111;
+    border: 1px solid #444;
+    padding: 10px 15px;
+    font-size: 0.75rem;
+    z-index: 10;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+    min-width: 280px;
+  }
+  .city-list { margin-top: 8px; }
+  .city-item {
+    padding: 4px 0;
+    border-bottom: 1px solid #333;
+    cursor: pointer;
+  }
+  .city-item:hover { color: #0f0; }
+  .city-item.active { color: #ff0; font-weight: bold; }
+  .city-item.done { color: #0f0; }
+  .city-item .coords { color: #888; margin-left: 8px; }
+  .city-item.done .coords { color: #0f0; }
+  button {
+    background: #333;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    padding: 5px 12px;
+    cursor: pointer;
+    font-family: monospace;
+    margin: 4px 2px;
+  }
+  button:hover { background: #444; }
+  #output {
+    background: #0a0a0a;
+    color: #0f0;
+    padding: 10px;
+    font-size: 0.75rem;
+    white-space: pre;
+    margin-top: 10px;
+    border: 1px solid #333;
+    max-height: 300px;
+    overflow-y: auto;
+    display: none;
+  }
+</style>
+</head><body>
+
+<h1>Map Coordinate Picker</h1>
+<p class="instructions">Click the city in the list, then click its location on the map. Tab/Enter to advance to the next city.</p>
+
+<div class="coords-display">
+  <div class="live" id="live-coords">x: --, y: --</div>
+</div>
+
+<div class="sidebar">
+  <div><strong>Cities to map:</strong></div>
+  <div class="city-list" id="city-list"></div>
+  <div style="margin-top:10px;">
+    <button onclick="undoLast()">Undo Last</button>
+    <button onclick="exportCoords()">Export Coordinates</button>
+    <button onclick="copyOutput()">Copy to Clipboard</button>
+  </div>
+  <pre id="output"></pre>
+</div>
+
+<div class="map-container" id="map-container">
+  <img src="../assets/map-world.webp" id="map-img" draggable="false">
+  <div class="crosshair-h" id="ch" style="display:none;"></div>
+  <div class="crosshair-v" id="cv" style="display:none;"></div>
+</div>
+
+<script>
+const CITIES = [
+  'miami', 'nyc', 'la', 'chicago', 'detroit', 'atlanta', 'houston', 'portland',
+  'medellin', 'bogota', 'caracas', 'tijuana', 'sinaloa',
+  'kabul', 'kandahar', 'bangkok',
+  'amsterdam', 'marseille',
+  'lagos'
+];
+
+const results = {};
+let activeCity = null;
+let markers = {};
+
+// Build city list
+const listEl = document.getElementById('city-list');
+CITIES.forEach(city => {
+  const div = document.createElement('div');
+  div.className = 'city-item';
+  div.dataset.city = city;
+  div.innerHTML = `${city} <span class="coords"></span>`;
+  div.addEventListener('click', () => selectCity(city));
+  listEl.appendChild(div);
+});
+
+function selectCity(city) {
+  activeCity = city;
+  document.querySelectorAll('.city-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.city === city);
+  });
+}
+
+// Select first city
+selectCity(CITIES[0]);
+
+// Map interaction
+const container = document.getElementById('map-container');
+const img = document.getElementById('map-img');
+const ch = document.getElementById('ch');
+const cv = document.getElementById('cv');
+const liveCoords = document.getElementById('live-coords');
+
+container.addEventListener('mousemove', (e) => {
+  const rect = img.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width * 100);
+  const y = ((e.clientY - rect.top) / rect.height * 100);
+  liveCoords.textContent = `x: ${x.toFixed(2)}, y: ${y.toFixed(2)}`;
+  ch.style.display = 'block';
+  cv.style.display = 'block';
+  ch.style.top = (e.clientY - rect.top) + 'px';
+  cv.style.left = (e.clientX - rect.left) + 'px';
+});
+
+container.addEventListener('mouseleave', () => {
+  ch.style.display = 'none';
+  cv.style.display = 'none';
+});
+
+container.addEventListener('click', (e) => {
+  if (!activeCity) return;
+  const rect = img.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width * 100);
+  const y = ((e.clientY - rect.top) / rect.height * 100);
+
+  const xr = Math.round(x * 100) / 100;
+  const yr = Math.round(y * 100) / 100;
+
+  results[activeCity] = { x: xr, y: yr };
+
+  // Update list
+  const item = document.querySelector(`.city-item[data-city="${activeCity}"]`);
+  item.classList.add('done');
+  item.querySelector('.coords').textContent = `(${xr}, ${yr})`;
+
+  // Place/move marker
+  if (markers[activeCity]) {
+    markers[activeCity].dot.style.left = xr + '%';
+    markers[activeCity].dot.style.top = yr + '%';
+    markers[activeCity].label.style.left = xr + '%';
+    markers[activeCity].label.style.top = yr + '%';
+  } else {
+    const dot = document.createElement('div');
+    dot.className = 'marker';
+    dot.style.left = xr + '%';
+    dot.style.top = yr + '%';
+    container.appendChild(dot);
+
+    const label = document.createElement('div');
+    label.className = 'marker-label';
+    label.style.left = xr + '%';
+    label.style.top = yr + '%';
+    label.textContent = activeCity;
+    container.appendChild(label);
+
+    markers[activeCity] = { dot, label };
+  }
+
+  // Advance to next unmapped city
+  const idx = CITIES.indexOf(activeCity);
+  for (let i = 1; i <= CITIES.length; i++) {
+    const next = CITIES[(idx + i) % CITIES.length];
+    if (!results[next]) {
+      selectCity(next);
+      return;
+    }
+  }
+  // All done
+  activeCity = null;
+  document.querySelectorAll('.city-item').forEach(el => el.classList.remove('active'));
+});
+
+function undoLast() {
+  const done = CITIES.filter(c => results[c]);
+  if (done.length === 0) return;
+  const last = done[done.length - 1];
+  delete results[last];
+  const item = document.querySelector(`.city-item[data-city="${last}"]`);
+  item.classList.remove('done');
+  item.querySelector('.coords').textContent = '';
+  if (markers[last]) {
+    markers[last].dot.remove();
+    markers[last].label.remove();
+    delete markers[last];
+  }
+  selectCity(last);
+}
+
+function exportCoords() {
+  const groups = {
+    '  // USA': ['miami','nyc','la','chicago','detroit','atlanta','houston','portland'],
+    '  // Latin America': ['medellin','bogota','caracas','tijuana','sinaloa'],
+    '  // Middle East / Asia': ['kabul','kandahar','bangkok'],
+    '  // Europe': ['amsterdam','marseille'],
+    '  // Africa': ['lagos'],
+  };
+
+  let out = 'export const LOCATION_COORDS: Record<string, { x: number; y: number }> = {\n';
+  for (const [comment, ids] of Object.entries(groups)) {
+    out += comment + '\n';
+    for (const id of ids) {
+      const c = results[id];
+      if (c) {
+        out += `  ${(id + ':').padEnd(12)}{ x: ${c.x}, y: ${c.y} },\n`;
+      } else {
+        out += `  ${(id + ':').padEnd(12)}{ x: 0, y: 0 }, // NOT SET\n`;
+      }
+    }
+  }
+  out += '};';
+
+  const el = document.getElementById('output');
+  el.style.display = 'block';
+  el.textContent = out;
+}
+
+function copyOutput() {
+  exportCoords();
+  const text = document.getElementById('output').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    alert('Copied to clipboard!');
+  });
+}
+</script>
+</body></html>
