@@ -15,7 +15,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
+    command: 'bun run dev',
     port: 8080,
     reuseExistingServer: true,
     timeout: 30000,

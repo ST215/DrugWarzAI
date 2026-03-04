@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { mock, describe, it, expect, afterEach, beforeEach } from 'bun:test';
 import { saveGame, loadGame, deleteSave, getHighScores, addHighScore } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed } from './helpers/mock-random.ts';
@@ -6,22 +6,24 @@ import { mockRandomFixed } from './helpers/mock-random.ts';
 // Mock localStorage
 const storage: Record<string, string> = {};
 const mockLocalStorage = {
-  getItem: vi.fn((key: string) => storage[key] ?? null),
-  setItem: vi.fn((key: string, value: string) => { storage[key] = value; }),
-  removeItem: vi.fn((key: string) => { delete storage[key]; }),
+  getItem: mock((key: string) => storage[key] ?? null),
+  setItem: mock((key: string, value: string) => { storage[key] = value; }),
+  removeItem: mock((key: string) => { delete storage[key]; }),
 };
-vi.stubGlobal('localStorage', mockLocalStorage);
+Object.defineProperty(globalThis, 'localStorage', { value: mockLocalStorage, writable: true, configurable: true });
 
 beforeEach(() => {
   // Clear storage between tests
   for (const key of Object.keys(storage)) {
     delete storage[key];
   }
-  vi.clearAllMocks();
+  mockLocalStorage.getItem.mockClear();
+  mockLocalStorage.setItem.mockClear();
+  mockLocalStorage.removeItem.mockClear();
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  // Restore is handled at module level
 });
 
 describe('saveGame', () => {

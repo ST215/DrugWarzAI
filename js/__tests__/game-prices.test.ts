@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, afterEach } from 'vitest';
+import { vi, describe, it, expect, afterEach } from 'bun:test';
 import { generatePrices, generatePurity } from '../../js/game.ts';
 import { DRUGS, LOCATIONS } from '../../js/data.ts';
 import { createTestState } from './helpers/state-factory.ts';

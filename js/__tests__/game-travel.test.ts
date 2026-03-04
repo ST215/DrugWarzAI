@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { travel, stayNight } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed } from './helpers/mock-random.ts';
@@ -89,10 +89,10 @@ describe('travel', () => {
     expect(state.cash).toBe(cashBefore + 500);
   });
 
-  it('decreases heat by 5', () => {
+  it('decreases heat by 7', () => {
     const state = createTestState({ heat: 20 });
     travel(state, 'miami');
-    expect(state.heat).toBe(15);
+    expect(state.heat).toBe(13);
   });
 
   it('deducts travel cost for international locations', () => {

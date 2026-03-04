@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, afterEach } from 'vitest';
+import { vi, describe, it, expect, afterEach } from 'bun:test';
 import {
   hireTeammate,
   assignDrugsToTeammate,

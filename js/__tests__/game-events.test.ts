@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, afterEach } from 'vitest';
+import { vi, describe, it, expect, afterEach } from 'bun:test';
 import { applyRandomEvent, applyWealthEvent } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed } from './helpers/mock-random.ts';

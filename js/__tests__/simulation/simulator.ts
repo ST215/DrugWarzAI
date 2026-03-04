@@ -2,7 +2,7 @@
  * Game simulation engine for automated balance testing.
  * Plays the game with different strategies and collects statistics.
  */
-import { vi } from 'vitest';
+import { spyOn } from 'bun:test';
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, combatAction,
   getInventoryCount, getInventorySpace, getNetWorth, buyWeapon, buyAmmo,
@@ -228,7 +228,7 @@ export function runSimulation(config: SimConfig): SimResult[] {
     const rng = mulberry32(gameSeed);
 
     // Inject the seeded RNG as Math.random for this game
-    const spy = vi.spyOn(Math, 'random').mockImplementation(rng);
+    const spy = spyOn(Math, 'random').mockImplementation(rng);
 
     const state = createGameState(config.mode);
     const maxDays = config.maxDays || state.maxDays;

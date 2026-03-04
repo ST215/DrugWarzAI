@@ -5,7 +5,7 @@
  * collects analytics, and writes a structured report that Claude
  * can read in future sessions to improve game balance.
  *
- * Usage: npm run sim
+ * Usage: bun run sim
  */
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

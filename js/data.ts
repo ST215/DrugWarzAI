@@ -90,7 +90,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 45000,
     category: 'high',
     volatility: 0.8,
-    heat: 5,
+    heat: 4,
     description: 'White gold. High margins, high risk.',
   },
   {
@@ -101,7 +101,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 35000,
     category: 'high',
     volatility: 0.8,
-    heat: 6,
+    heat: 5,
     description: 'Heavy trade. Serious consequences.',
   },
   {
@@ -112,7 +112,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 22000,
     category: 'high',
     volatility: 0.9,
-    heat: 6,
+    heat: 5,
     description: 'Crystal. Volatile prices, volatile life.',
   },
   {
@@ -134,7 +134,7 @@ export const DRUGS: readonly Drug[] = [
     maxPrice: 80000,
     category: 'extreme',
     volatility: 1.0,
-    heat: 10,
+    heat: 8,
     description: 'EXTREME RISK. Government will strike you down.',
   },
 ];
@@ -376,8 +376,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🏭',
     price: 100000,
     storageBonus: 200,
-    incomePerDay: 2000,
-    description: 'Serious storage. +200 space, $2,000/day passive.',
+    incomePerDay: 3000,
+    description: 'Serious storage. +200 space, $3,000/day passive.',
   },
   {
     id: 'stash_mansion',
@@ -385,8 +385,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🏰',
     price: 500000,
     storageBonus: 500,
-    incomePerDay: 8000,
-    description: 'Kingpin status. +500 space, $8,000/day passive.',
+    incomePerDay: 12000,
+    description: 'Kingpin status. +500 space, $12,000/day passive.',
   },
   {
     id: 'lab',
@@ -394,8 +394,8 @@ export const PROPERTIES: readonly Property[] = [
     emoji: '🧫',
     price: 75000,
     storageBonus: 50,
-    incomePerDay: 1200,
-    description: 'Cook your own product. +50 space, $1,200/day.',
+    incomePerDay: 2000,
+    description: 'Cook your own product. +50 space, $2,000/day.',
   },
 ];
 
@@ -460,7 +460,7 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     name: 'Local Police',
     emoji: '🚔',
     enemyHP: 35,
-    enemyDamage: 8,
+    enemyDamage: 6,
     enemyAccuracy: 0.45,
     lootCash: { min: 0, max: 500 },
     fleeChance: 0.85,
@@ -475,7 +475,7 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     name: 'State Troopers',
     emoji: '🚨',
     enemyHP: 55,
-    enemyDamage: 18,
+    enemyDamage: 14,
     enemyAccuracy: 0.55,
     lootCash: { min: 200, max: 1000 },
     fleeChance: 0.6,

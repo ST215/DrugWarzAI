@@ -39,9 +39,9 @@ function clamp(val: number, min: number, max: number): number {
 
 /** Scale heat with total drugs moved — bigger operations attract more federal attention */
 function getDrugVolumeHeatMultiplier(totalDrugsMoved: number): number {
-  if (totalDrugsMoved >= 700) return 1.75;
-  if (totalDrugsMoved >= 300) return 1.5;
-  if (totalDrugsMoved >= 100) return 1.25;
+  if (totalDrugsMoved >= 700) return 1.50;
+  if (totalDrugsMoved >= 300) return 1.30;
+  if (totalDrugsMoved >= 100) return 1.15;
   return 1.0;
 }
 
@@ -452,9 +452,9 @@ export function applyCityItem(state: GameState, item: CityItem) {
       return { success: true, message: `${item.name} equipped! Armor: ${state.armor}` };
     case 'heat_reduce': {
       const cooldownKey = `lastHeatReduce_${item.id}` as keyof GameState;
-      // Diminishing returns — each use is 10% less effective (min 40%)
+      // Diminishing returns — each use is 10% less effective (min 50%)
       if (state.heatReduceUses == null) state.heatReduceUses = 0;
-      const factor = Math.max(0.4, 1 - state.heatReduceUses * 0.10);
+      const factor = Math.max(0.5, 1 - state.heatReduceUses * 0.10);
       const effectiveReduction = Math.round(item.value * factor);
       state.heat = clamp(state.heat - effectiveReduction, 0, 100);
       state.heatReduceUses++;
@@ -1247,9 +1247,9 @@ export function travel(state: GameState, locationId: string) {
     state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
   }
 
-  // Bank interest (1% daily, compounding)
+  // Bank interest (1.5% daily, compounding)
   if (state.bank > 0) {
-    state.bank = Math.round(state.bank * 1.01);
+    state.bank = Math.round(state.bank * 1.015);
   }
 
   // Property income
@@ -1259,8 +1259,13 @@ export function travel(state: GameState, locationId: string) {
     state.totalPropertyIncome += dailyIncome;
   }
 
-  // Heat decay (-5 per day)
-  state.heat = clamp(state.heat - 5, 0, 100);
+  // Heat decay (-7 per day)
+  state.heat = clamp(state.heat - 7, 0, 100);
+
+  // Natural health regen (+3 HP per day, only if alive)
+  if (state.health > 0 && state.health < state.maxHealth) {
+    state.health = clamp(state.health + 3, 0, state.maxHealth);
+  }
 
   // Heat from traveling with large inventory (>50% capacity = +1 heat)
   const totalInventory = Object.values(state.inventory).reduce((s, q) => s + q, 0);
@@ -1374,9 +1379,9 @@ export function stayNight(state: GameState) {
     state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
   }
 
-  // Bank interest (1% daily, compounding)
+  // Bank interest (1.5% daily, compounding)
   if (state.bank > 0) {
-    state.bank = Math.round(state.bank * 1.01);
+    state.bank = Math.round(state.bank * 1.015);
   }
 
   // Property income
@@ -1386,8 +1391,13 @@ export function stayNight(state: GameState) {
     state.totalPropertyIncome += dailyIncome;
   }
 
-  // Heat decay (-5 per day)
-  state.heat = clamp(state.heat - 5, 0, 100);
+  // Heat decay (-7 per day)
+  state.heat = clamp(state.heat - 7, 0, 100);
+
+  // Natural health regen (+3 HP per day, only if alive)
+  if (state.health > 0 && state.health < state.maxHealth) {
+    state.health = clamp(state.health + 3, 0, state.maxHealth);
+  }
 
   // Process teammates
   const teammateEvents = processTeammates(state);
@@ -1448,9 +1458,9 @@ export function stayNight(state: GameState) {
 // ---- Combat ----
 function checkCombatEncounter(state: GameState): GameEvent | null {
   const loc = state.location;
-  // Base 2% per danger level, scaled by heat (low heat = fewer encounters)
-  const heatFactor = Math.max(0.3, state.heat / 100);
-  const encounterChance = loc.dangerLevel * 0.02 * heatFactor;
+  // Base 1.5% per danger level, scaled by heat (low heat = fewer encounters)
+  const heatFactor = Math.max(0.2, state.heat / 100);
+  const encounterChance = loc.dangerLevel * 0.015 * heatFactor;
 
   if (Math.random() > encounterChance) return null;
 

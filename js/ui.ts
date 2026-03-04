@@ -225,7 +225,10 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
     }
     const isExtreme = drug.category === 'extreme' ? 'drug-extreme' : '';
     const spark = sparklineSVG([...history, price]);
-    const maxBuy = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
+    const territoryDiscount = state.territories?.[state.location.id]?.discount ?? 1;
+    const maxBuy = price > 0
+      ? Math.min(getInventorySpace(state), Math.floor(state.cash / (price * territoryDiscount)))
+      : 0;
 
     // Price change display (vs. previous day)
     const changeSign = change >= 0 ? '+' : '';
@@ -296,8 +299,7 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
             <input type="number" inputmode="numeric" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}" data-owned="${owned}" data-maxbuy="${maxBuy}">
             <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
             <div class="qty-presets">
-              <button class="btn btn-small btn-preset" data-action="setpct" data-pct="25" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>25%</button>
-              <button class="btn btn-small btn-preset" data-action="setpct" data-pct="50" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>50%</button>
+              <button class="btn btn-small btn-preset" data-action="sethalf" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>Half</button>
               <button class="btn btn-small btn-preset" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>MAX</button>
             </div>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
@@ -370,22 +372,27 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
       const owned = parseInt(input.dataset.owned || '0') || 0;
       const preview = container.querySelector(`#preview-${drugId}`);
       if (preview && qty > 0) {
-        const total = qty * price;
-        let extra = '';
         if (owned > 0) {
-          // Sell context: show P&L vs avg cost
+          // Sell context: apply purity multiplier
+          const purity = state.cookedPurity?.[drugId] || state.purity?.[drugId] || 50;
+          const purityMult = 0.7 + (purity / 100) * 0.6;
+          const total = Math.round(price * qty * purityMult);
           const avgCost = getAvgCost(state, drugId);
           const pnl = total - Math.round(avgCost * qty);
-          extra = avgCost > 0 ? ` | P&L: ${pnl >= 0 ? '+' : ''}${money(pnl)}` : '';
+          const extra = avgCost > 0 ? ` | P&L: ${pnl >= 0 ? '+' : ''}${money(pnl)}` : '';
+          preview.innerHTML = `${qty} × ${money(price)} × ${purityMult.toFixed(2)} = ${money(total)}${extra}`;
         } else {
-          // Buy context: show what avg cost would be after purchase
+          // Buy context: apply territory discount
+          const discount = state.territories?.[state.location.id]?.discount ?? 1;
+          const total = Math.round(price * qty * discount);
           const cb = state.costBasis?.[drugId];
           const curCost = cb ? cb.totalCost : 0;
           const curQty = cb ? cb.totalQty : 0;
           const newAvg = Math.round((curCost + total) / (curQty + qty));
-          extra = ` | Avg: ${money(newAvg)}`;
+          const extra = ` | Avg: ${money(newAvg)}`;
+          const discountLabel = discount < 1 ? ` <span class="preview-discount">(-${Math.round((1 - discount) * 100)}%)</span>` : '';
+          preview.innerHTML = `${qty} × ${money(price)}${discount < 1 ? ' × ' + discount : ''} = ${money(total)}${extra}${discountLabel}`;
         }
-        preview.innerHTML = `${qty} × ${money(price)} = ${money(total)}${extra}`;
       } else if (preview) {
         preview.textContent = '';
       }
@@ -410,15 +417,15 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
       qtyInput.dispatchEvent(new Event('input'));
       return;
     }
-    if (action === 'setpct') {
-      const pct = parseInt(btn.dataset.pct || '100') / 100;
+    if (action === 'sethalf') {
       const ownedQty = state.inventory[drugId!] || 0;
       if (ownedQty > 0) {
-        qtyInput.value = String(Math.max(1, Math.floor(ownedQty * pct)));
+        qtyInput.value = String(Math.max(1, Math.floor(ownedQty / 2)));
       } else {
         const p = state.prices[drugId!];
-        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / p));
-        qtyInput.value = String(Math.max(1, Math.floor(maxQty * pct)));
+        const disc = state.territories?.[state.location.id]?.discount ?? 1;
+        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / (p * disc)));
+        qtyInput.value = String(maxQty > 0 ? Math.max(1, Math.floor(maxQty / 2)) : 0);
       }
       qtyInput.dispatchEvent(new Event('input'));
       return;
@@ -428,9 +435,10 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
       if (owned > 0) {
         qtyInput.value = String(owned);
       } else {
-        const price = state.prices[drugId!];
-        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / price));
-        qtyInput.value = String(Math.max(maxQty, 1));
+        const p = state.prices[drugId!];
+        const disc = state.territories?.[state.location.id]?.discount ?? 1;
+        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / (p * disc)));
+        qtyInput.value = String(maxQty > 0 ? maxQty : 0);
       }
       qtyInput.dispatchEvent(new Event('input'));
       return;

@@ -1,0 +1,3 @@
+[test]
+preload = ["./js/__tests__/helpers/setup-dom.ts"]
+root = "./js/__tests__"

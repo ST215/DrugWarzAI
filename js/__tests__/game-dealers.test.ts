@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { interactDealer, payTribute, bulkDeal } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 

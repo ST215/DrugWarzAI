@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/CSS3-Custom%20Properties-1572B6?logo=css3&logoColor=fff" alt="CSS3">
   <img src="https://img.shields.io/badge/11ty-v3.1-222?logo=eleventy&logoColor=fff" alt="Eleventy">
   <img src="https://img.shields.io/badge/anime.js-v4.3-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">
-  <img src="https://img.shields.io/badge/Vitest-4.0-6E9F18?logo=vitest&logoColor=fff" alt="Vitest">
+  <img src="https://img.shields.io/badge/Bun-1.3-f9f1e1?logo=bun&logoColor=14151a" alt="Bun">
   <img src="https://img.shields.io/badge/Playwright-1.58-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">
   <img src="https://img.shields.io/badge/Cloudflare%20Pages-Deployed-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">
   <img src="https://img.shields.io/badge/GoatCounter-Analytics-9954ed?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiM5OTU0ZWQiLz48L3N2Zz4=&logoColor=fff" alt="GoatCounter">
@@ -34,7 +34,7 @@
 
 Drug Warz AI is a free, open-source browser game inspired by the 1984 DOS classic *Drug Wars* by John E. Dell. Trade drugs across 19 cities spanning the US, Latin America, Europe, and Asia. Hire underlings, negotiate with NPC dealers, fight cartels, claim territories, and build your empire — all from your browser with no downloads, accounts, or installs.
 
-The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: TypeScript modules, one animation library, and pure CSS. The travel map is a real CartoDB Dark Matter cartographic map with hand-mapped city coordinates. 273 automated tests (unit + simulation) keep the game engine stable.
+The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: TypeScript modules, one animation library, and pure CSS. The travel map is a real CartoDB Dark Matter cartographic map with hand-mapped city coordinates. 304 automated tests (unit + simulation) keep the game engine stable.
 
 **[Play it live at drugwarz.pages.dev](https://drugwarz.pages.dev)**
 
@@ -88,7 +88,7 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 | Technology | Role | Details |
 |---|---|---|
 | [<img src="https://img.shields.io/badge/Eleventy_v3-222?logo=eleventy&logoColor=fff" alt="Eleventy">](https://www.11ty.dev/) | **Static Site Generator** | Builds the landing page, history page, and all i18n localized variants from Nunjucks templates. Not shipped to the browser. |
-| [<img src="https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&logoColor=fff" alt="Vitest">](https://vitest.dev/) | **Testing** | 273 unit + simulation tests across 14 test files. Includes 4-strategy AI simulation harness (200 games each) for balance testing. |
+| [<img src="https://img.shields.io/badge/Bun-f9f1e1?logo=bun&logoColor=14151a" alt="Bun">](https://bun.sh/) | **Runtime & Testing** | Bun-native runtime, package manager, and test runner. 304 unit + simulation tests via `bun:test`. Includes 4-strategy AI simulation harness for balance testing. |
 | [<img src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">](https://playwright.dev/) | **E2E & Map Capture** | End-to-end browser testing and automated CartoDB map screenshot generation (`scripts/capture-map.mjs`). |
 | [<img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">](https://www.typescriptlang.org/) | **Type Safety** | Strict-mode compilation with full type coverage across game engine, UI, and test suites. |
 
@@ -143,7 +143,7 @@ DrugWarzAI/
 │   ├── types.ts               # TypeScript type definitions
 │   ├── animations.ts          # anime.js integration, particles, procedural audio
 │   ├── i18n.ts                # Internationalization helper
-│   └── __tests__/             # Test suites (Vitest)
+│   └── __tests__/             # Test suites (bun:test)
 │       ├── game-*.test.ts     # Unit tests (combat, trading, travel, finance, events, etc.)
 │       ├── ui-rendering.test.ts
 │       ├── helpers/
@@ -174,7 +174,7 @@ DrugWarzAI/
 │   └── icon-*.png             # PWA icons
 ├── e2e/                       # Playwright end-to-end tests
 ├── tsconfig.json              # TypeScript config (strict mode)
-├── vitest.config.ts           # Vitest test runner config
+├── bunfig.toml                # Bun test runner config
 ├── playwright.config.ts       # Playwright config
 ├── eleventy.config.cjs        # 11ty configuration
 ├── package.json
@@ -191,22 +191,22 @@ git clone https://github.com/ST215/DrugWarzAI.git
 cd DrugWarzAI
 
 # Install dependencies
-npm install
+bun install
 
 # Development server with hot reload (TypeScript watch + 11ty serve)
-npm run dev
+bun run dev
 
 # Production build
-npm run build
+bun run build
 
-# Run tests (273 unit + simulation tests)
-npm test
+# Run tests (304 unit + simulation tests)
+bun test
 
 # Type check
-npm run typecheck
+bun run typecheck
 
 # Regenerate world map from CartoDB tiles
-node scripts/capture-map.mjs
+bun scripts/capture-map.mjs
 ```
 
 The dev server runs at `http://localhost:8080`. The production build outputs to `_site/`.
@@ -245,7 +245,7 @@ This project stands on the shoulders of incredible open-source work:
 
 ### Build & Test
 - **[TypeScript](https://www.typescriptlang.org/)** by Microsoft — strict-mode type safety across the entire codebase
-- **[Vitest](https://vitest.dev/)** — blazing fast test runner powering 273 unit and simulation tests
+- **[Bun](https://bun.sh/)** — all-in-one runtime, package manager, and test runner powering 304 unit and simulation tests
 - **[Playwright](https://playwright.dev/)** by Microsoft — browser automation for E2E tests and automated map screenshot capture
 - **[Eleventy](https://www.11ty.dev/)** by [Zach Leatherman](https://github.com/zachleat) — the simplest static site generator
 - **[Nunjucks](https://mozilla.github.io/nunjucks/)** by Mozilla — powerful templating for JavaScript

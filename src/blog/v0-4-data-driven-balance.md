@@ -56,10 +56,10 @@ Each strategy runs 50,000 games per mode (Classic and Endless), totaling **1,000
 ### CLI Flags
 
 ```bash
-npm run sim                      # Default: 5,000 games/strategy
-npm run sim -- --games 50000     # 1M total (50k × 10 strategies × 2 modes)
-npm run sim -- --seed 123        # Custom seed for reproducibility
-npm run sim -- --endless-days 500 # Extend endless mode cap
+bun run sim                      # Default: 5,000 games/strategy
+bun run sim -- --games 50000     # 1M total (50k × 10 strategies × 2 modes)
+bun run sim -- --seed 123        # Custom seed for reproducibility
+bun run sim -- --endless-days 500 # Extend endless mode cap
 ```
 
 ### What It Measures
@@ -186,7 +186,7 @@ Renamed from "plugs" to better reflect the system. Hire up to 4 teammate types:
 
 ## Testing Infrastructure
 
-### 304 Unit Tests with Vitest
+### 304 Unit Tests with bun:test
 
 Every game system has dedicated test coverage:
 
@@ -204,11 +204,11 @@ Every game system has dedicated test coverage:
 | `ui-rendering.test.ts` | 11 | DOM rendering, HUD display, nav tabs |
 | `simulation/simulate.test.ts` | 6 | Balance check — 4 strategies, 100 games each |
 
-Tests run in **~400ms** locally using [Vitest](https://vitest.dev) with the V8 coverage provider.
+Tests run in **~300ms** locally using [bun:test](https://bun.sh/docs/cli/test), Bun's native test runner.
 
 ```bash
-npm test              # Run all 304 tests
-npm run test:coverage # With code coverage report
+bun test              # Run all 304 tests
+bun test --coverage   # With code coverage report
 ```
 
 ### 3 E2E Suites with Playwright
@@ -222,7 +222,7 @@ End-to-end tests using [Playwright](https://playwright.dev) verify the actual br
 Plus the screenshot spec that generated every image in this post.
 
 ```bash
-npx playwright test   # Run all E2E tests
+bunx playwright test  # Run all E2E tests
 ```
 
 ### Deterministic Test State
@@ -250,7 +250,7 @@ This entire game is built with zero frameworks:
 
 - **[TypeScript](https://www.typescriptlang.org)** — Strict mode, ES2022 target, erasable syntax
 - **[Eleventy](https://www.11ty.dev)** (11ty) — Static site generation for landing, history, blog, i18n
-- **[Vitest](https://vitest.dev)** — Unit testing (304 tests, ~400ms)
+- **[bun:test](https://bun.sh/docs/cli/test)** — Native test runner (304 tests, ~300ms)
 - **[Playwright](https://playwright.dev)** — End-to-end browser testing
 - **[anime.js](https://animejs.com)** v4 — Screen transitions and particle animations
 - **[CartoDB](https://carto.com)** Dark Matter — Map basemap tiles
@@ -275,4 +275,4 @@ Planned for v0.5:
 
 ---
 
-*Built with [Claude Code](https://claude.ai/claude-code). Tested with [Vitest](https://vitest.dev) and [Playwright](https://playwright.dev). Hosted on [Cloudflare Pages](https://pages.cloudflare.com).*
+*Built with [Claude Code](https://claude.ai/claude-code). Tested with [bun:test](https://bun.sh/docs/cli/test) and [Playwright](https://playwright.dev). Hosted on [Cloudflare Pages](https://pages.cloudflare.com).*

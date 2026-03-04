@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import { buyDrug, sellDrug } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 
@@ -63,8 +63,8 @@ describe('buyDrug', () => {
   it('increases heat for fentanyl purchases (highest heat drug)', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'fentanyl', 3);
-    // sqrt scaling: ceil(sqrt(3)) * 10 = 2 * 10 = 20
-    expect(state.heat).toBe(20);
+    // sqrt scaling: ceil(sqrt(3)) * 8 = 2 * 8 = 16
+    expect(state.heat).toBe(16);
   });
 
   it('increases heat for all drugs based on category', () => {
@@ -163,8 +163,8 @@ describe('sellDrug', () => {
   it('increases heat for fentanyl sales (same as buy — no sell penalty)', () => {
     const state = createTestState({ inventory: { fentanyl: 2 } });
     sellDrug(state, 'fentanyl', 2);
-    // sqrt scaling: ceil(sqrt(2)) * 10 = 2 * 10 = 20
-    expect(state.heat).toBe(20);
+    // sqrt scaling: ceil(sqrt(2)) * 8 = 2 * 8 = 16
+    expect(state.heat).toBe(16);
   });
 
   it('increases heat for all drug sales', () => {
@@ -183,5 +183,96 @@ describe('sellDrug', () => {
     // cash becomes 2000 + 7840 = 9840
     sellDrug(state, 'weed', 10);
     expect(state.highestCash).toBe(9840);
+  });
+});
+
+describe('territory discount edge cases', () => {
+  it('buys max affordable with territory discount', () => {
+    // weed=700, discount=0.9 => effective price = 700*0.9 = 630
+    // cash=3150 => max affordable = floor(3150/630) = 5
+    const state = createTestState({
+      cash: 3150,
+      territories: { atlanta: { dealerId: 'test', discount: 0.9 } },
+    });
+    const result = buyDrug(state, 'weed', 5);
+    expect(result.success).toBe(true);
+    expect(state.inventory.weed).toBe(5);
+    // cost = Math.round(700 * 5 * 0.9) = 3150
+    expect(state.cash).toBe(0);
+  });
+
+  it('exact cash match with territory discount', () => {
+    // weed=700, discount=0.9 => effective for 1 unit = Math.round(700 * 1 * 0.9) = 630
+    const state = createTestState({
+      cash: 630,
+      territories: { atlanta: { dealerId: 'test', discount: 0.9 } },
+    });
+    const result = buyDrug(state, 'weed', 1);
+    expect(result.success).toBe(true);
+    expect(state.cash).toBe(0);
+  });
+
+  it('1 below discounted cost fails', () => {
+    // effective for 1 weed = Math.round(700 * 1 * 0.9) = 630
+    const state = createTestState({
+      cash: 629,
+      territories: { atlanta: { dealerId: 'test', discount: 0.9 } },
+    });
+    const result = buyDrug(state, 'weed', 1);
+    expect(result.success).toBe(false);
+    expect(state.cash).toBe(629);
+  });
+
+  it('no territory means no discount (full price)', () => {
+    const state = createTestState({ cash: 700 });
+    buyDrug(state, 'weed', 1);
+    expect(state.cash).toBe(0);
+  });
+});
+
+describe('purity multiplier edge cases', () => {
+  it('purity 30 gives 0.88x multiplier', () => {
+    // multiplier = 0.7 + (30/100) * 0.6 = 0.7 + 0.18 = 0.88
+    // revenue = Math.round(700 * 5 * 0.88) = Math.round(3080) = 3080
+    const state = createTestState({
+      inventory: { weed: 5 },
+      purity: { weed: 30 },
+    });
+    sellDrug(state, 'weed', 5);
+    expect(state.cash).toBe(2000 + 3080);
+  });
+
+  it('sell all clears inventory entry and costBasis', () => {
+    const state = createTestState({
+      inventory: { cocaine: 3 },
+      costBasis: { cocaine: { totalCost: 60000, totalQty: 3 } },
+    });
+    sellDrug(state, 'cocaine', 3);
+    expect(state.inventory.cocaine).toBeUndefined();
+    expect('cocaine' in state.inventory).toBe(false);
+    expect(state.costBasis.cocaine).toBeUndefined();
+  });
+});
+
+describe('inventory space edge cases', () => {
+  it('buy fills exact remaining space', () => {
+    // inventorySize=100, already have 95 items, buy 5 more
+    const state = createTestState({
+      cash: 100000,
+      inventory: { weed: 95 },
+    });
+    const result = buyDrug(state, 'weed', 5);
+    expect(result.success).toBe(true);
+    expect(state.inventory.weed).toBe(100);
+  });
+
+  it('buy 1 over capacity fails', () => {
+    const state = createTestState({
+      cash: 100000,
+      inventory: { weed: 95 },
+    });
+    const result = buyDrug(state, 'weed', 6);
+    expect(result.success).toBe(false);
+    expect(state.inventory.weed).toBe(95); // unchanged
   });
 });

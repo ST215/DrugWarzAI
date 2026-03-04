@@ -4,7 +4,7 @@
  * Runs N games per strategy and asserts balance constraints.
  * These tests use seeded RNG for reproducibility.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect } from 'bun:test';
 import {
   runSimulation,
   aggregate,
