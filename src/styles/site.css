@@ -116,6 +116,8 @@ main { flex: 1; }
 .hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 22px; }
 .counter { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 0.8rem; color: var(--text-muted); }
 .counter b { color: var(--text); font-weight: 700; }
+.counter small { font-size: 0.7rem; opacity: 0.75; }
+.counter { flex-wrap: wrap; }
 .counter .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--money); box-shadow: 0 0 0 4px rgba(61,220,132,0.15); animation: blink 2.4s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: 0.35; } }
 .hero-shots { position: relative; min-height: 420px; }
