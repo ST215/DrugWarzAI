@@ -1,6 +1,13 @@
 module.exports = function (eleventyConfig) {
   // Passthrough copy — game assets served as-is
   eleventyConfig.addPassthroughCopy({ 'dist/js': 'js' });
+  // tsc --watch writes compiled game JS to dist/ during `bun run dev`. dist/ is
+  // gitignored, and Eleventy skips gitignored paths when watching unless told not to.
+  eleventyConfig.setUseGitIgnore(false);
+  eleventyConfig.addWatchTarget('./dist/js/');
+  // The screenshot e2e test writes blog images; don't live-reload the pages under test
+  eleventyConfig.watchIgnores.add('assets/blog/**');
+  eleventyConfig.watchIgnores.add('test-results/**');
   eleventyConfig.addPassthroughCopy('css');
   eleventyConfig.addPassthroughCopy('assets');
   eleventyConfig.addPassthroughCopy({ 'node_modules/animejs': 'node_modules/animejs' });

@@ -83,16 +83,19 @@ describe('borrowLoan', () => {
     expect(result.success).toBe(true);
     expect(state.cash).toBe(120000); // 100000 + 20000
     expect(state.debt).toBe(20000);
-    // Interest: 0.08 + (20000/100000)*0.15 = 0.08 + 0.03 = 0.11 (11%)
-    expect(state.currentInterestRate).toBeCloseTo(0.11, 2);
+    // Only Vinnie lends at $100K net worth: 10% a day, due in 10 days
+    expect(state.currentInterestRate).toBeCloseTo(0.10, 2);
+    expect(state.loan.lenderId).toBe('vinnie');
+    expect(state.loan.dueDay).toBe(state.day + 10);
   });
 
-  it('max loan scales with net worth up to $1M cap', () => {
+  it('bigger lenders unlock with net worth', () => {
     const state = createTestState({ debt: 0, cash: 5000000 });
-    // net worth = 5M, max loan = min(5M*0.5, 1M) = 1M
+    // $5M net worth reaches Meridian Holdings (3.5%/day), the cheapest that covers $1M
     const result = borrowLoan(state, 1000000);
     expect(result.success).toBe(true);
     expect(state.debt).toBe(1000000);
+    expect(state.loan.lenderId).toBe('meridian');
   });
 });
 

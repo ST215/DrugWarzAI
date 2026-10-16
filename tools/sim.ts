@@ -14,7 +14,8 @@ import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  createGameState, buyDrug, sellDrug, travel, stayNight, combatAction,
+  createGameState, buyDrug, sellDrug, travel as rawTravel, stayNight as rawStayNight, combatAction,
+  resolveEventChoice, buySecurity, getSecurity,
   getInventoryCount, getInventorySpace, getNetWorth, buyWeapon, buyAmmo,
   payDebt, depositBank, withdrawBank, borrowLoan, buyProperty, applyCityItem,
   hireTeammate, assignDrugsToTeammate, collectAllTeammates, autoAssignTeammates,
@@ -26,7 +27,29 @@ import {
   DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES,
   NPC_DEALERS, GAME_CONFIG, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST,
 } from '../js/data.ts';
-import type { GameState, CityItem } from '../js/types.ts';
+import { SECURITY_TIERS } from '../js/data.ts';
+import type { GameState, CityItem, GameEvent, Pace } from '../js/types.ts';
+
+/** Pace for every simulated run (--pace chill|street|warzone) */
+let simPace: Pace = 'street';
+
+/** Bots answer every scene the cautious way, like a careful human skimming */
+function autoResolve(state: GameState, events: GameEvent[]): void {
+  for (const e of events) {
+    if (state.gameOver) return;
+    if (e.choices?.length) resolveEventChoice(state, e, e.defaultChoice ?? 0);
+  }
+}
+function travel(state: GameState, locationId: string) {
+  const r = rawTravel(state, locationId);
+  autoResolve(state, r.events || []);
+  return r;
+}
+function stayNight(state: GameState) {
+  const r = rawStayNight(state);
+  autoResolve(state, r.events || []);
+  return r;
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -709,6 +732,9 @@ function survivalHabits(state: GameState): void {
     const medkit = CITY_ITEMS.find(i => i.id === 'medkit');
     if (medkit) applyCityItem(state, medkit);
   }
+  // Rich bots hire protection once it's a small slice of their cash
+  const next = SECURITY_TIERS.find(t => t.level === (state.security || 0) + 1);
+  if (next && state.cash > next.price * 3 && !process.env.NOSEC) buySecurity(state, next.level);
 }
 
 /** Fight when it's winnable, bribe or run when it isn't, surrender before dying */
@@ -721,8 +747,9 @@ function combatChoice(state: GameState, rng: () => number, naive: boolean): stri
     if (enc.bribeCost > 0 && state.cash > 0) return 'bribe';
     return getFleeChance(state) >= 0.6 ? 'run' : 'surrender';
   }
-  const hitsToKill = c.enemyHP / Math.max(1, state.weapon.damage * state.weapon.accuracy);
-  const hitsToDie = state.health / Math.max(1, enc.enemyDamage * enc.enemyAccuracy);
+  const sec = getSecurity(state);
+  const hitsToKill = c.enemyHP / Math.max(1, state.weapon.damage * state.weapon.accuracy + (sec ? sec.damage * 0.85 : 0));
+  const hitsToDie = state.health / Math.max(1, enc.enemyDamage * enc.enemyAccuracy * (1 - (sec?.reduction || 0)));
   if (hitsToKill < hitsToDie * 0.7) return 'fight';
   if (enc.bribeCost > 0 && enc.bribeCost <= 0.2) return 'bribe';
   return 'run';
@@ -742,7 +769,7 @@ function runOneGame(
   Math.random = rng;
 
   try {
-    const state = createGameState(mode);
+    const state = createGameState(mode, simPace);
     const effectiveMaxDays = mode === 'endless' ? maxDays : state.maxDays;
     let peakNetWorth = getNetWorth(state);
     let peakHeat = 0;
@@ -1106,13 +1133,14 @@ interface SimArgs {
   strategies: string[] | null;
   modes: Array<'classic' | 'endless'>;
   out: string;
+  pace: Pace;
 }
 
 function parseArgs(): SimArgs {
   const args = process.argv.slice(2);
   const parsed: SimArgs = {
     games: 1000, seed: 42, endlessDays: 365, strategies: null,
-    modes: ['classic', 'endless'], out: join(__dirname, 'sim-results.md'),
+    modes: ['classic', 'endless'], out: join(__dirname, 'sim-results.md'), pace: 'street',
   };
   for (let i = 0; i < args.length; i++) {
     const next = args[i + 1];
@@ -1122,12 +1150,14 @@ function parseArgs(): SimArgs {
     else if (args[i] === '--strategy' && next) { parsed.strategies = next.split(','); i++; }
     else if (args[i] === '--mode' && next) { parsed.modes = [next as 'classic' | 'endless']; i++; }
     else if (args[i] === '--out' && next) { parsed.out = next; i++; }
+    else if (args[i] === '--pace' && next) { parsed.pace = next as Pace; i++; }
   }
   return parsed;
 }
 
 async function main() {
   const opts = parseArgs();
+  simPace = opts.pace;
   const { games: GAMES_PER_STRATEGY, seed: SEED, endlessDays: ENDLESS_MAX_DAYS } = opts;
   const strategies = opts.strategies
     ? ALL_STRATEGIES.filter(s => opts.strategies!.includes(s.name))

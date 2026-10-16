@@ -2,7 +2,9 @@
 // DRUG WARZ - UI Renderer
 // ============================================
 
-import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST } from './data.ts';
+import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST, LENDERS, SECURITY_TIERS, PACE_CONFIG } from './data.ts';
+import { icon } from './icons.ts';
+import type { IconName } from './icons.ts';
 import {
   getInventoryCount,
   getInventorySpace,
@@ -31,18 +33,71 @@ import {
   getPeaceCost,
   getFlightRisk,
   getFleeChance,
+  getBribeCost,
   getBankInterest,
   getLoanSharkThresholds,
   getWealthPressure,
   getWealthEventChance,
   calculateScore,
   isKingpin,
+  getAvailableLenders,
+  getLenderMaxLoan,
+  getLenderRate,
+  getCurrentLender,
+  getLoanDaysLeft,
+  isLenderHostile,
+  getSecurity,
+  estimateWinChance,
 } from './game.ts';
-import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry } from './types.ts';
+import type { NightReport } from './game.ts';
+import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry, FeedKind, FeedTone, ChoiceOutcome, Pace } from './types.ts';
 
 // ---- Helpers ----
 function $(sel: string, parent: Document | HTMLElement = document): HTMLElement | null { return parent.querySelector(sel); }
 function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+}
+
+/** Feed/event category → icon */
+export const KIND_ICON: Record<FeedKind, IconName> = {
+  trade: 'trade', travel: 'travel', street: 'street', combat: 'combat', plug: 'plugs', crew: 'crew', money: 'money',
+  lender: 'lender', heat: 'heat', territory: 'territory', cook: 'cook', milestone: 'milestone', market: 'market', news: 'news',
+};
+
+const KIND_LABEL: Record<FeedKind, string> = {
+  trade: 'Trade', travel: 'Travel', street: 'Street', combat: 'Danger', plug: 'Plugs', crew: 'Crew', money: 'Money',
+  lender: 'Lender', heat: 'Heat', territory: 'Turf', cook: 'Lab', milestone: 'Milestone', market: 'Market', news: 'News',
+};
+
+/** Older engine events don't carry a kind; infer one from their type */
+const TYPE_KIND: Record<string, FeedKind> = {
+  price: 'market', windfall: 'money', loss: 'street', heat: 'heat', encounter: 'street', government_strike: 'heat',
+  wealth_event: 'money', milestone: 'milestone', loan_shark: 'lender', lender: 'lender', lender_collect: 'lender',
+  teammate: 'crew', cook: 'cook', turf_war: 'territory', consignment_warning: 'plug', consignment_default: 'plug',
+  consignment_intercept: 'heat', city_stay: 'street', interactive: 'street', combat: 'combat', security: 'money',
+};
+
+export function eventKind(e: GameEvent): FeedKind {
+  return e.kind || TYPE_KIND[e.type] || 'news';
+}
+
+function eventTone(e: GameEvent): FeedTone {
+  if (e.type === 'milestone' || e.type === 'windfall') return 'good';
+  if (['government_strike', 'consignment_default', 'consignment_intercept', 'loss', 'wealth_event'].includes(e.type)) return 'bad';
+  if (/BUSTED|FLED|DISASTER|SEIZED|QUIT|LOST|WRITE-OFF/i.test(e.title)) return 'bad';
+  if (['loan_shark', 'lender', 'lender_collect', 'heat', 'turf_war', 'consignment_warning'].includes(e.type)) return 'warn';
+  return 'info';
+}
+
+function chipsHtml(chips?: string[]): string {
+  if (!chips || chips.length === 0) return '';
+  return `<div class="chips">${chips.map(c => {
+    const neg = c.startsWith('-') || /^debt \+|^\+\d+ heat/.test(c);
+    const pos = c.startsWith('+') && !/heat$/.test(c) || /^bank \+|^-\d+ heat|^debt -/.test(c);
+    return `<span class="chip ${pos ? 'pos' : neg ? 'neg' : ''}">${escapeHtml(c)}</span>`;
+  }).join('')}</div>`;
+}
 
 // Market sort state
 let _marketSortKey: 'name' | 'price' | 'range' | 'purity' = 'name';
@@ -73,7 +128,7 @@ function sparklineSVG(dataPoints: number[]): string {
 // ---- Title Screen ----
 export function renderTitleScreen(container: HTMLElement, handlers: { hasSave: boolean; onNewGame: () => void; onContinue: () => void; onHighScores: () => void; onHelp: () => void }): void {
   container.innerHTML = `
-    <h1 class="game-title">DRUG <span class="warz">WARZ</span></h1>
+    <h1 class="game-title" aria-label="Drug Warz"><span>DRUG</span> <span class="warz">WARZ</span></h1>
     <p class="title-subtitle">Buy Low. Sell High. Survive.</p>
     <p class="title-tagline">A classic reimagined for the modern browser. No frameworks. Pure code.</p>
     <div class="title-buttons">
@@ -94,25 +149,48 @@ export function renderTitleScreen(container: HTMLElement, handlers: { hasSave: b
 }
 
 // ---- Mode Select ----
-export function renderModeScreen(container: HTMLElement, handlers: { onSelectMode: (mode: string) => void; onBack: () => void }): void {
+export function renderModeScreen(container: HTMLElement, handlers: { onSelectMode: (mode: string, pace: Pace) => void; onBack: () => void }): void {
+  let pace: Pace = 'street';
+  try { pace = (localStorage.getItem('drugwarz_pace') as Pace) || 'street'; } catch { /* private mode */ }
+  if (!PACE_CONFIG[pace]) pace = 'street';
   container.innerHTML = `
-    <h2 style="font-size:1.6rem;font-weight:800;">Choose Your Hustle</h2>
-    <div class="mode-cards">
-      <div class="mode-card" id="mode-classic">
-        <div class="mode-icon">&#9200;</div>
-        <div class="mode-title">Classic</div>
-        <div class="mode-desc">30 days to make your fortune. Pay off your debt, stack cash, and get out alive.</div>
-      </div>
-      <div class="mode-card" id="mode-endless">
-        <div class="mode-icon">&#9854;</div>
-        <div class="mode-title">Endless</div>
-        <div class="mode-desc">No time limit. Build an empire at your own pace. See how high you can climb.</div>
+    <h2 class="mode-heading">Choose Your Hustle</h2>
+    <div class="pace-picker" role="radiogroup" aria-label="Action level">
+      <div class="pace-label">1 · How much action?</div>
+      <div class="pace-options">
+        ${(Object.keys(PACE_CONFIG) as Pace[]).map(p => `
+          <button class="pace-option ${p === pace ? 'active' : ''}" role="radio" aria-checked="${p === pace}" data-pace="${p}">
+            <span class="pace-name">${PACE_CONFIG[p].label}</span>
+            <span class="pace-blurb">${PACE_CONFIG[p].blurb}</span>
+          </button>`).join('')}
       </div>
     </div>
-    <button class="btn" id="btn-back-title" style="margin-top:1.5rem;">Back</button>
+    <div class="pace-label mode-step">2 · Pick a mode to start</div>
+    <div class="mode-cards">
+      <button class="mode-card" id="mode-classic">
+        <div class="mode-icon">&#9200;</div>
+        <div class="mode-title">Classic</div>
+        <div class="mode-desc">30 days to make your fortune. Pay off Vinnie, stack cash, and get out alive.</div>
+      </button>
+      <button class="mode-card" id="mode-endless">
+        <div class="mode-icon">&#9854;</div>
+        <div class="mode-title">Endless</div>
+        <div class="mode-desc">No time limit. Take over every city, borrow from people richer than you, chase a billion.</div>
+      </button>
+    </div>
+    <button class="btn" id="btn-back-title">Back</button>
   `;
-  $('#mode-classic', container)!.addEventListener('click', () => handlers.onSelectMode('classic'));
-  $('#mode-endless', container)!.addEventListener('click', () => handlers.onSelectMode('endless'));
+  container.querySelectorAll<HTMLElement>('[data-pace]').forEach(btn => btn.addEventListener('click', () => {
+    pace = btn.dataset.pace as Pace;
+    try { localStorage.setItem('drugwarz_pace', pace); } catch { /* private mode */ }
+    container.querySelectorAll<HTMLElement>('[data-pace]').forEach(b => {
+      const on = b.dataset.pace === pace;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }));
+  $('#mode-classic', container)!.addEventListener('click', () => handlers.onSelectMode('classic', pace));
+  $('#mode-endless', container)!.addEventListener('click', () => handlers.onSelectMode('endless', pace));
   $('#btn-back-title', container)!.addEventListener('click', handlers.onBack);
 }
 
@@ -122,12 +200,12 @@ export function moneyShort(n: number): string {
   const sign = n < 0 ? '-' : '';
   const a = Math.abs(n);
   // Round first, then pick the unit, so $999,999 reads $1.00M (not $1000.0K)
-  const units: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  const units: [number, string][] = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
   for (const [size, unit] of units) {
     const digits = unit === 'K' ? 1 : a >= size * 10 ? 1 : 2;
     const rounded = Number((a / size).toFixed(digits));
     if (unit === 'K' ? a >= 1e4 : rounded >= 1) {
-      if (rounded >= 1000 && unit !== 'B') continue;
+      if (rounded >= 1000 && unit !== 'T') continue;
       return `${sign}$${rounded.toFixed(rounded >= 10 ? 1 : digits)}${unit}`;
     }
   }
@@ -141,6 +219,7 @@ export function renderHUD(hudEl: HTMLElement, state: GameState): void {
   const dayLabel = state.mode === 'classic' ? `${state.day}/${state.maxDays}` : `${state.day}`;
   const daysLeft = state.mode === 'classic' ? state.maxDays - state.day : Infinity;
   const territories = Object.keys(state.territories || {}).length;
+  const unread = unreadCount(state);
 
   hudEl.innerHTML = `
     <div class="hud">
@@ -161,23 +240,42 @@ export function renderHUD(hudEl: HTMLElement, state: GameState): void {
           <span class="hud-meter-label">🔥 <span class="heat">${state.heat}</span></span>
           <div class="heat-bar-container"><div class="heat-bar ${heatClass}" style="width:${state.heat}%"></div></div>
         </div>
+        ${loanChip(state)}
+        <button class="hud-feed" id="hud-feed" aria-label="Open the feed${unread > 0 ? ` (${unread} new)` : ''}" title="Feed">
+          ${icon('phone')}${unread > 0 ? `<span class="hud-feed-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+        </button>
       </div>
     </div>
   `;
 }
 
+/** Unread feed entries since you last opened it */
+export function unreadCount(state: GameState): number {
+  return Math.max(0, (state.eventsLog?.length || 0) - (state.feedSeen ?? 0));
+}
+
+function loanChip(state: GameState): string {
+  const lender = getCurrentLender(state);
+  const days = getLoanDaysLeft(state);
+  if (!lender || days == null) return '';
+  const hunted = isLenderHostile(state, lender.id);
+  const label = hunted ? 'HUNTED' : days < 0 ? `${-days}d late` : days === 0 ? 'due today' : `${days}d`;
+  const cls = hunted || days < 0 ? 'late' : days <= 2 ? 'soon' : '';
+  return `<button class="hud-loan ${cls}" data-goto-tab="finance" title="${lender.name}: ${moneyShort(state.debt)} owed">${lender.emoji} ${label}</button>`;
+}
+
 // ---- Game Nav ----
-export const GAME_TABS = [
-  { id: 'market', label: 'Market', icon: '📈' },
-  { id: 'inventory', label: 'Stash', icon: '🎒' },
-  { id: 'travel', label: 'Travel', icon: '✈️' },
-  { id: 'plugs', label: 'Plugs', icon: '🤝' },
-  { id: 'team', label: 'Crew', icon: '👥' },
-  { id: 'shop', label: 'Shop', icon: '🛒' },
-  { id: 'finance', label: 'Bank', icon: '🏦' },
-  { id: 'stats', label: 'Stats', icon: '📊' },
-  { id: 'help', label: 'Help', icon: '❔' },
-] as const;
+export const GAME_TABS: readonly { id: string; label: string; icon: IconName }[] = [
+  { id: 'market', label: 'Market', icon: 'market' },
+  { id: 'inventory', label: 'Stash', icon: 'stash' },
+  { id: 'travel', label: 'Travel', icon: 'travel' },
+  { id: 'plugs', label: 'Plugs', icon: 'plugs' },
+  { id: 'team', label: 'Crew', icon: 'crew' },
+  { id: 'shop', label: 'Shop', icon: 'shop' },
+  { id: 'finance', label: 'Bank', icon: 'bank' },
+  { id: 'stats', label: 'Stats', icon: 'stats' },
+  { id: 'help', label: 'Help', icon: 'help' },
+];
 
 export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: { onTabChange: (tab: string) => void }, badges: Record<string, boolean> = {}): void {
   navEl.innerHTML = '';
@@ -191,7 +289,7 @@ export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: {
     btn.className = `nav-btn ${tab.id === activeTab ? 'active' : ''}`;
     btn.dataset.tab = tab.id;
     btn.setAttribute('aria-label', tab.label);
-    btn.innerHTML = `<span class="nav-icon" aria-hidden="true">${tab.icon}</span><span class="nav-label">${tab.label}</span>${badges[tab.id] ? '<span class="nav-badge"></span>' : ''}`;
+    btn.innerHTML = `<span class="nav-icon" aria-hidden="true">${icon(tab.icon)}</span><span class="nav-label">${tab.label}</span>${badges[tab.id] ? '<span class="nav-badge"></span>' : ''}`;
     btn.addEventListener('click', () => handlers.onTabChange(tab.id));
     navEl.appendChild(btn);
   }
@@ -222,9 +320,10 @@ export function getMaxBuy(state: GameState, drugId: string): number {
 
 export function renderMarket(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
-  const recentLogs = (state.eventsLog || []).slice(-6).reverse();
-  const logHtml = recentLogs.length > 0
-    ? `<details class="msg-log"><summary>Recent: Day ${recentLogs[0].day} — ${recentLogs[0].event}</summary>${recentLogs.slice(1).map(e => `<div class="msg-log-item"><span class="msg-log-day">Day ${e.day}</span> ${e.event}${e.cashLost ? ` — lost ${money(e.cashLost)}` : ''}</div>`).join('')}</details>`
+  // Latest feed line; tap to open the full feed
+  const latest = (state.eventsLog || []).slice(-1)[0];
+  const logHtml = latest
+    ? `<button class="feed-peek tone-${latest.tone || 'info'}" data-open-feed>${icon(KIND_ICON[latest.kind || 'news'])}<span class="feed-peek-text">${escapeHtml(latest.event)}</span><span class="feed-peek-more">Feed${unreadCount(state) > 0 ? ` · ${unreadCount(state)} new` : ''}</span></button>`
     : '';
 
   const sortedDrugs = [...DRUGS].sort((a, b) => {
@@ -1138,71 +1237,115 @@ export function renderDealers(container: HTMLElement, state: GameState, handlers
 export function renderFinance(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
   const propIncome = getDailyPropertyIncome(state);
+  const nw = getNetWorth(state);
+  const lender = getCurrentLender(state);
+  const days = getLoanDaysLeft(state);
+  const available = getAvailableLenders(state).filter(l => !isLenderHostile(state, l.id));
+  const best = available[available.length - 1] || LENDERS[0];
+  const sec = getSecurity(state);
+  const nextSec = SECURITY_TIERS.find(t => t.level === (state.security || 0) + 1);
+
+  const loanPanel = lender && days != null ? `
+    <div class="loan-current ${isLenderHostile(state, lender.id) ? 'hunted' : days < 0 ? 'late' : days <= 2 ? 'soon' : ''}">
+      <div class="lender-head">
+        <span class="lender-emoji">${lender.emoji}</span>
+        <div><div class="lender-name">${lender.name}</div><div class="lender-title">${lender.title}</div></div>
+      </div>
+      <div class="finance-amount debt">${money(state.debt)}</div>
+      <div class="loan-terms">
+        <span>${((state.currentInterestRate || lender.rate) * 100).toFixed(1)}%/day</span>
+        <span>${isLenderHostile(state, lender.id) ? '<b>They are hunting you</b>' : days < 0 ? `<b>${-days} day${days < -1 ? 's' : ''} late</b> · strike ${state.loan?.strikes || 0}/3` : days === 0 ? '<b>Due today</b>' : `Due in ${days} day${days > 1 ? 's' : ''} (day ${state.loan?.dueDay})`}</span>
+      </div>
+      <p class="loan-collectors">If you're late: ${lender.collectors}</p>
+      <div class="finance-input-group">
+        <input type="number" inputmode="numeric" class="finance-input" id="debt-amount" placeholder="Amount" min="1">
+        <button class="btn btn-small btn-danger" id="btn-pay-debt">Pay</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-small btn-danger" id="btn-pay-all" ${state.cash <= 0 ? 'disabled' : ''}>Pay ${state.cash >= state.debt ? 'it all' : `${moneyShort(state.cash)}`}</button>
+        <button class="btn btn-small" id="btn-extend" ${(state.loan?.extensions || 0) >= 2 ? 'disabled' : ''} title="10% of the debt as a fee">Buy time (+${moneyShort(Math.round(state.debt * 0.1))})</button>
+      </div>
+    </div>` : '';
+
+  const ladder = LENDERS.map(l => {
+    const unlocked = l.minNetWorth <= 0 || nw >= l.minNetWorth;
+    const hostile = isLenderHostile(state, l.id);
+    const max = getLenderMaxLoan(state, l);
+    const rate = getLenderRate(state, l);
+    const rep = state.lenderRep?.[l.id] || 0;
+    return `
+      <div class="lender-row ${unlocked ? '' : 'locked'} ${hostile ? 'hostile' : ''} ${lender?.id === l.id ? 'current' : ''}">
+        <span class="lender-emoji">${unlocked ? l.emoji : icon('lock')}</span>
+        <div class="lender-info">
+          <div class="lender-name">${l.name}${rep > 0 ? ` <span class="rep">★${Math.min(3, rep)}</span>` : ''}</div>
+          <div class="lender-title">${unlocked ? l.blurb : `Takes your call at ${moneyShort(l.minNetWorth)} net worth`}</div>
+          ${unlocked ? `<div class="lender-terms">Up to ${moneyShort(max)} · ${(rate * 100).toFixed(1)}%/day · ${l.termDays} days</div>` : ''}
+        </div>
+        ${hostile ? '<span class="status-pill hostile">Hunting</span>'
+          : unlocked && state.debt <= 0 ? `<button class="btn btn-small btn-warning" data-borrow-from="${l.id}">Borrow</button>` : ''}
+      </div>`;
+  }).join('');
+
   container.innerHTML = `
     <div class="finance-grid">
       <div class="finance-card">
         <h3>Bank</h3>
         <div class="finance-amount" style="color:var(--accent)">${money(state.bank)}</div>
-        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.4rem;">Cash on hand: ${money(state.cash)}${propIncome > 0 ? ` | Property income: ${money(propIncome)}/day` : ''}</p>
-        <p style="font-size:0.75rem;color:var(--orange);margin-bottom:0.25rem;">20% laundering fee on deposits</p>
-        <p style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.75rem;">Interest: 1.5%/day on the first $100K, 0.5% to $1M, 0.1% above${state.bank > 0 ? ` · earning ${money(getBankInterest(state.bank))}/day` : ''}</p>
+        <p class="finance-note">Cash on hand: ${money(state.cash)}${propIncome > 0 ? ` | Property income: ${money(propIncome)}/day` : ''}</p>
+        <p class="finance-note warn">20% laundering fee on deposits</p>
+        <p class="finance-note">Interest: 1.5%/day on the first $100K, 0.5% to $1M, 0.1% above${state.bank > 0 ? ` · earning ${money(getBankInterest(state.bank))}/day` : ''}</p>
         <div class="finance-input-group">
           <input type="number" inputmode="numeric" class="finance-input" id="bank-amount" placeholder="Amount" min="1">
           <button class="btn btn-small btn-success" id="btn-deposit">Deposit</button>
           <button class="btn btn-small" id="btn-withdraw">Withdraw</button>
         </div>
-        <div style="display:flex;gap:4px;margin-top:4px;">
+        <div class="btn-row">
           <button class="btn btn-small btn-full" id="btn-deposit-all">Deposit All</button>
           <button class="btn btn-small btn-full" id="btn-withdraw-all">Withdraw All</button>
         </div>
       </div>
-      <div class="finance-card">
-        <h3>Loan Shark</h3>
-        <div class="finance-amount" style="color:var(--red)">${state.debt > 0 ? money(state.debt) : 'PAID OFF'}</div>
-        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;">Interest: ${Math.round((state.currentInterestRate || LOAN_SHARK.interestRate) * 100)}% per day${state.loansRepaid > 0 ? ` | Loans repaid: ${state.loansRepaid}` : ''}</p>
-        <p style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:0.75rem;">${(() => {
-          const { warning, violence } = getLoanSharkThresholds(state);
-          if (state.debt > violence) return '🚨 Enforcers are coming. They take 60% of your cash — and beat you if that isn\'t enough.';
-          if (state.debt > warning) return `Getting impatient. Enforcers come at ${money(violence)}.`;
-          if (state.debt > 0) return `Pay it off early. Warnings at ${money(warning)}, enforcers at ${money(violence)}.`;
-          return state.loansRepaid > 0 ? 'Need more cash? Borrow again — bigger stakes.' : 'You are free.';
-        })()}</p>
-        ${state.debt > 0 ? `
-          <div class="finance-input-group">
-            <input type="number" inputmode="numeric" class="finance-input" id="debt-amount" placeholder="Amount" min="1">
-            <button class="btn btn-small btn-danger" id="btn-pay-debt">Pay</button>
-          </div>
-          <button class="btn btn-small btn-full btn-danger" id="btn-pay-all" style="margin-top:4px;">Pay Max</button>
-        ` : `
-          <div style="margin-top:8px;">
-            <p style="font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;">Max loan: ${money(getMaxLoan(state))} (based on net worth)</p>
+      <div class="finance-card lenders-card">
+        <h3>Lenders</h3>
+        ${loanPanel || `<p class="finance-note">${state.loansRepaid > 0 ? 'Debt-free. ' : ''}Who'll lend to you grows with your net worth. Bigger lenders: more money, lower rates, longer terms — and much worse people when you're late.</p>`}
+        ${state.debt <= 0 ? `
+          <div class="borrow-box" id="borrow-box" data-lender="${best.id}">
+            <div class="borrow-label">Borrow from <b id="borrow-lender">${best.name}</b> <span id="borrow-rate">${(getLenderRate(state, best) * 100).toFixed(1)}%/day</span></div>
             <div class="finance-input-group">
-              <input type="number" inputmode="numeric" class="finance-input" id="loan-amount" placeholder="Amount" min="5000" max="${getMaxLoan(state)}" value="${Math.min(5000, getMaxLoan(state))}">
+              <input type="number" inputmode="numeric" class="finance-input" id="loan-amount" placeholder="Amount" min="5000" value="${Math.min(getLenderMaxLoan(state, best), Math.max(5000, Math.round(getLenderMaxLoan(state, best) / 2)))}">
               <button class="btn btn-small btn-warning" id="btn-borrow">Borrow</button>
             </div>
-            <div id="loan-rate-preview" style="font-size:0.75rem;color:var(--orange);margin-top:4px;">Rate: ${Math.round(getLoanInterestRate(state, 5000) * 100)}% daily</div>
-            <div style="display:flex;gap:4px;margin-top:6px;">
+            <div class="btn-row">
               <button class="btn btn-small btn-full btn-warning" data-loan-preset="25">25%</button>
               <button class="btn btn-small btn-full btn-warning" data-loan-preset="50">50%</button>
               <button class="btn btn-small btn-full btn-warning" data-loan-preset="100">Max</button>
             </div>
-          </div>
-        `}
+          </div>` : ''}
+        <div class="lender-ladder">${ladder}</div>
       </div>
     </div>
+    <div class="finance-card security-card">
+      <h3>${icon('shield')} Security</h3>
+      ${sec ? `<p class="finance-note"><b>${sec.emoji} ${sec.name}</b> — fights beside you for ${sec.damage} a round and soaks ${Math.round(sec.reduction * 100)}% of the hits. ${moneyShort(sec.upkeep)}/day; they walk if you miss payroll.</p>`
+        : '<p class="finance-note">Nobody watches your back. Once the money gets serious, the people coming for you will be professionals.</p>'}
+      ${nextSec ? `
+        <div class="security-next">
+          <div><b>${nextSec.emoji} ${nextSec.name}</b> <span class="finance-note">${nextSec.description}</span>
+          <div class="lender-terms">+${nextSec.damage} damage/round · soaks ${Math.round(nextSec.reduction * 100)}% · ${moneyShort(nextSec.upkeep)}/day</div></div>
+          <button class="btn btn-small btn-success" data-buy-security="${nextSec.level}" ${state.cash < nextSec.price ? 'disabled' : ''}>Hire ${moneyShort(nextSec.price)}</button>
+        </div>` : '<p class="finance-note">You have the best protection money can buy.</p>'}
+    </div>
     ${(() => {
-      const nw = getNetWorth(state);
       const pressure = getWealthPressure(nw);
       return pressure > 0 ? `
         <div class="finance-card pressure-card">
           <h3>Mo Money, Mo Problems</h3>
           <div class="pressure-bar"><div style="width:${Math.round(pressure * 100)}%"></div></div>
-          <p style="font-size:0.8rem;color:var(--text-secondary);">Your money draws attention: ~${Math.round(getWealthEventChance(nw) * 100)}% daily chance of lawyers, raids, seizures and shakedowns. Cash on hand is the easiest target — banks and property are harder to touch.</p>
+          <p class="finance-note">Your money draws attention: ~${Math.round(getWealthEventChance(nw) * 100)}% daily chance of lawyers, raids, seizures and shakedowns. Cash on hand is the easiest target — banks and property are harder to touch.</p>
         </div>` : '';
     })()}
     <div class="finance-card retire-card">
       <h3>Walk Away</h3>
-      <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:0.75rem;">${state.mode === 'endless' ? 'Endless has no finish line. Retire whenever you like to lock in your score.' : 'Cash out early and lock in your score now.'} Score today: <b>${calculateScore(state).toLocaleString()}</b></p>
+      <p class="finance-note">${state.mode === 'endless' ? 'Endless has no finish line. Retire whenever you like to lock in your score.' : 'Cash out early and lock in your score now.'} Score today: <b>${calculateScore(state).toLocaleString()}</b></p>
       <button class="btn btn-small btn-warning" id="btn-retire">Retire &amp; bank the score</button>
     </div>
   `;
@@ -1216,37 +1359,39 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
   if (state.debt > 0) {
     $('#btn-pay-debt', container)?.addEventListener('click', () => { const a = parseInt(($('#debt-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onPayDebt(a); }, { signal });
     $('#btn-pay-all', container)?.addEventListener('click', () => handlers.onPayDebt(state.cash), { signal });
+    $('#btn-extend', container)?.addEventListener('click', () => handlers.onExtendLoan?.(), { signal });
   }
 
-  // Dynamic loan controls (when debt is 0)
-  if (state.debt <= 0) {
-    const loanInput = $('#loan-amount', container) as HTMLInputElement | null;
-    const ratePreview = $('#loan-rate-preview', container);
-    const maxLoan = getMaxLoan(state);
-
-    if (loanInput) {
-      loanInput.addEventListener('input', () => {
-        const amt = parseInt(loanInput.value) || 5000;
-        const rate = getLoanInterestRate(state, Math.min(amt, maxLoan));
-        if (ratePreview) ratePreview.textContent = `Rate: ${Math.round(rate * 100)}% daily`;
-      }, { signal });
+  const box = $('#borrow-box', container);
+  const loanInput = $('#loan-amount', container) as HTMLInputElement | null;
+  const selected = () => LENDERS.find(l => l.id === box?.dataset.lender) || best;
+  container.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const from = target.closest('[data-borrow-from]') as HTMLElement | null;
+    if (from && box && loanInput) {
+      const l = LENDERS.find(x => x.id === from.dataset.borrowFrom)!;
+      box.dataset.lender = l.id;
+      $('#borrow-lender', container)!.textContent = l.name;
+      $('#borrow-rate', container)!.textContent = `${(getLenderRate(state, l) * 100).toFixed(1)}%/day`;
+      loanInput.value = String(Math.max(5000, Math.round(getLenderMaxLoan(state, l) / 2)));
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      loanInput.focus({ preventScroll: true });
+      return;
     }
-
-    $('#btn-borrow', container)?.addEventListener('click', () => {
-      const amt = parseInt(loanInput?.value || '0') || 0;
-      if (amt > 0 && handlers.onBorrowLoan) handlers.onBorrowLoan(amt);
-    }, { signal });
-
-    container.addEventListener('click', (e) => {
-      const presetBtn = (e.target as HTMLElement).closest('[data-loan-preset]') as HTMLElement | null;
-      if (presetBtn && loanInput) {
-        const pct = parseInt(presetBtn.dataset.loanPreset!);
-        const amt = pct === 100 ? maxLoan : Math.round(maxLoan * (pct / 100));
-        loanInput.value = String(Math.max(5000, amt));
-        loanInput.dispatchEvent(new Event('input'));
-      }
-    }, { signal });
-  }
+    const presetBtn = target.closest('[data-loan-preset]') as HTMLElement | null;
+    if (presetBtn && loanInput) {
+      const max = getLenderMaxLoan(state, selected());
+      const pct = parseInt(presetBtn.dataset.loanPreset!);
+      loanInput.value = String(Math.max(5000, pct === 100 ? max : Math.round(max * pct / 100)));
+      return;
+    }
+    const secBtn = target.closest('[data-buy-security]') as HTMLElement | null;
+    if (secBtn) handlers.onBuySecurity?.(parseInt(secBtn.dataset.buySecurity!));
+  }, { signal });
+  $('#btn-borrow', container)?.addEventListener('click', () => {
+    const amt = parseInt(loanInput?.value || '0') || 0;
+    if (amt > 0) handlers.onBorrowLoan?.(amt, selected().id);
+  }, { signal });
 }
 
 // ---- Combat UI ----
@@ -1254,36 +1399,52 @@ export function renderCombat(overlay: HTMLElement, state: GameState): void {
   const combat = state.combat;
   if (!combat) return;
   const enc = combat.encounter;
-  const hpPct = Math.max(0, (combat.enemyHP / combat.enemyMaxHP) * 100);
+  const foePct = Math.max(0, (combat.enemyHP / combat.enemyMaxHP) * 100);
+  const youPct = Math.max(0, (state.health / state.maxHealth) * 100);
+  const bribeCost = getBribeCost(state, enc);
   const canBribe = enc.bribeCost > 0;
-  const bribeCost = Math.round(state.cash * enc.bribeCost * (state.hasBribeKit ? 0.5 : 1));
   const fleePct = Math.round(getFleeChance(state) * 100);
   const law = enc.bribeCost > 0;
+  const odds = Math.round(estimateWinChance(state, enc, combat.enemyHP, 240) * 100);
+  const sec = getSecurity(state);
   const modal = $('.event-modal', overlay)!;
   modal.className = 'event-modal combat-modal';
   modal.onclick = null;
   modal.oninput = null;
+  const recent = combat.log.slice(-6).reverse();
 
   modal.innerHTML = `
-    <div class="event-title danger">${enc.emoji} ${enc.name}</div>
-    <div style="margin-bottom:1rem;">
-      <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:4px;">Enemy HP</div>
-      <div class="health-bar-container" style="height:8px;margin-bottom:4px;">
-        <div class="health-bar ${hpPct < 25 ? 'danger' : hpPct < 50 ? 'warning' : ''}" style="width:${hpPct}%"></div>
+    <div class="ev-top"><span class="ev-kicker">${icon('combat')} Fight · ${escapeHtml(state.location.name)}</span>${combat.braced ? '<span class="ev-count">In cover</span>' : ''}</div>
+    <div class="cb-versus">
+      <div class="cb-side cb-you" id="cb-you">
+        <div class="cb-avatar">${state.weapon.emoji}</div>
+        <div class="cb-name">You</div>
+        <div class="cb-bar"><div class="cb-fill ${youPct < 25 ? 'danger' : youPct < 50 ? 'warning' : ''}" style="width:${youPct}%"></div></div>
+        <div class="cb-num">${state.health}<small>/${state.maxHealth}</small></div>
+        <div class="cb-meta">${state.weapon.name}${state.weapon.ammoCapacity ? ` · ${state.ammo} rds` : ''}${state.armor > 0 ? ` · 🦺${state.armor}` : ''}${sec ? ` · ${sec.emoji} ${sec.name}` : ''}</div>
       </div>
-      <div style="font-size:0.85rem;">${combat.enemyHP}/${combat.enemyMaxHP}</div>
+      <div class="cb-vs">VS</div>
+      <div class="cb-side cb-foe" id="cb-foe">
+        <div class="cb-avatar">${enc.emoji}</div>
+        <div class="cb-name">${escapeHtml(enc.name)}</div>
+        <div class="cb-bar"><div class="cb-fill foe" style="width:${foePct}%"></div></div>
+        <div class="cb-num">${Math.max(0, combat.enemyHP)}<small>/${combat.enemyMaxHP}</small></div>
+        <div class="cb-meta">${enc.enemyDamage} dmg · ${Math.round(enc.enemyAccuracy * 100)}% aim</div>
+      </div>
     </div>
-    <div class="combat-log" style="background:var(--bg-input);border-radius:6px;padding:0.75rem;margin-bottom:1rem;max-height:120px;overflow-y:auto;font-size:0.85rem;text-align:left;">
-      ${combat.log.map(l => `<div>${l}</div>`).join('')}
+    <div class="cb-odds ${odds >= 65 ? 'good' : odds >= 35 ? 'even' : 'bad'}">
+      <span>Odds if you fight it out</span>
+      <div class="cb-odds-bar"><div style="width:${odds}%"></div></div>
+      <b>${odds}%</b>
     </div>
-    <div class="combat-you">You: ❤️ ${state.health}${state.armor > 0 ? ` · 🦺 ${state.armor}` : ''} · ${state.weapon.emoji} ${state.weapon.name}${state.weapon.ammoCapacity ? ` (${state.ammo}/${state.weapon.ammoCapacity})` : ''}</div>
-    <div class="combat-actions">
-      <button class="btn btn-danger" id="combat-fight">⚔️ Fight</button>
-      <button class="btn" id="combat-run">🏃 Run ${fleePct}%</button>
-      <button class="btn btn-warning" id="combat-bribe" ${!canBribe || bribeCost > state.cash ? 'disabled' : ''}>💵 Bribe${canBribe ? ` ${moneyShort(bribeCost)}` : ''}</button>
-      <button class="btn" id="combat-surrender" title="${law ? 'Lose your stash and 15% of your cash. -15 heat.' : 'Hand over your stash and 25% of your cash.'}">🏳️ ${law ? 'Surrender' : 'Give up stash'}</button>
+    <div class="cb-log" id="cb-log">${recent.map((l, i) => `<div class="${i === 0 ? 'new' : ''}">${escapeHtml(l)}</div>`).join('')}</div>
+    <div class="cb-actions">
+      <button class="btn btn-danger cb-act" id="combat-fight">${icon('combat')}<span>Attack</span></button>
+      <button class="btn cb-act" id="combat-cover" title="Take most of the next hit off; your next shot is steadier">${icon('cover')}<span>Take cover</span></button>
+      <button class="btn cb-act" id="combat-run">${icon('run')}<span>Run ${fleePct}%</span></button>
+      <button class="btn btn-warning cb-act" id="combat-bribe" ${!canBribe || bribeCost > state.cash ? 'disabled' : ''}>${icon('bribe')}<span>${canBribe ? `Bribe ${moneyShort(bribeCost)}` : 'No bribes'}</span></button>
+      <button class="btn cb-act cb-wide" id="combat-surrender" title="${law ? 'Lose your stash and 15% of your cash. -15 heat.' : 'Hand over your stash and 25% of your cash.'}">${icon('flag')}<span>${law ? 'Surrender' : 'Give up the stash'}</span></button>
     </div>
-    <div class="combat-hint">Each failed run makes the next more likely. Giving up costs your stash, not your life.</div>
   `;
 }
 
@@ -1340,33 +1501,140 @@ export function renderAssignTeammateOverlay(overlay: HTMLElement, state: GameSta
 }
 
 // ---- Event Overlay ----
-export function renderEvent(overlay: HTMLElement, eventData: GameEvent): void {
-  const isStrike = eventData.type === 'government_strike';
-  const titleClass = isStrike ? 'danger' :
-    eventData.type === 'milestone' ? 'success' :
-    eventData.type === 'loan_shark' || eventData.type === 'turf_war' ? 'warning' :
-    eventData.type === 'windfall' || eventData.type === 'teammate' ? (eventData.title.includes('BUSTED') || eventData.title.includes('FLED') ? 'danger' : 'success') : 'info';
+export interface EventViewOptions {
+  /** 1-based position in tonight's queue */
+  index?: number;
+  total?: number;
+  /** Decisions left after this one that "skip" would auto-answer */
+  skippable?: number;
+}
 
+function queueBits(opts: EventViewOptions): { count: string; skip: string } {
+  const count = opts.total && opts.total > 1 ? `<span class="ev-count">${opts.index}/${opts.total}</span>` : '';
+  const skip = opts.skippable && opts.skippable > 0
+    ? `<button class="ev-skip" id="btn-skip-rest">${icon('skip')} Skip ${opts.skippable} more — take the safe option</button>` : '';
+  return { count, skip };
+}
+
+export function renderEvent(overlay: HTMLElement, eventData: GameEvent, opts: EventViewOptions = {}): void {
+  const kind = eventKind(eventData);
+  const tone = eventTone(eventData);
   const modal = $('.event-modal', overlay)!;
-  modal.className = `event-modal ${isStrike ? 'government-strike' : ''} ${eventData.type === 'milestone' ? 'milestone' : ''}`;
+  modal.className = `event-modal ev-card tone-${tone} ${eventData.type === 'government_strike' ? 'government-strike' : ''} ${eventData.type === 'milestone' ? 'milestone' : ''}`;
   modal.onclick = null;
   modal.oninput = null;
+  const { count, skip } = queueBits(opts);
+  const hasChoices = !!eventData.choices?.length;
 
-  // Render choice buttons if event has choices, otherwise show Continue
-  let buttonsHtml: string;
-  if (eventData.choices && eventData.choices.length > 0) {
-    buttonsHtml = `<div class="event-choices">${eventData.choices.map((c, i) =>
-      `<button class="btn btn-primary event-choice-btn" data-choice-idx="${i}">${c.label}</button>`
-    ).join('')}</div>`;
-  } else {
-    buttonsHtml = `<button class="btn btn-primary" id="btn-dismiss-event">Continue</button>`;
-  }
+  const buttons = hasChoices
+    ? `<div class="ev-choices">${eventData.choices!.map((c, i) => `
+        <button class="ev-choice tone-${c.tone || 'neutral'}" data-choice-idx="${i}" ${c.disabled ? 'disabled' : ''}>
+          <span class="ev-choice-label">${escapeHtml(c.label)}</span>
+          ${c.hint ? `<span class="ev-choice-hint">${escapeHtml(c.hint)}</span>` : ''}
+        </button>`).join('')}</div>`
+    : `<button class="btn btn-primary ev-continue" id="btn-dismiss-event">Continue</button>`;
 
   modal.innerHTML = `
-    <div class="event-title ${titleClass}">${eventData.title}</div>
-    <div class="event-message">${eventData.message}</div>
-    ${eventData.details?.length ? `<div class="event-details">${eventData.details.join('<br>')}</div>` : ''}
-    ${buttonsHtml}
+    <div class="ev-top"><span class="ev-kicker">${icon(KIND_ICON[kind])} ${escapeHtml(eventData.kicker || `${KIND_LABEL[kind]}`)}</span>${count}</div>
+    ${eventData.icon ? `<div class="ev-icon" aria-hidden="true">${eventData.icon}</div>` : ''}
+    <h2 class="ev-title">${escapeHtml(eventData.title)}</h2>
+    <p class="ev-message">${escapeHtml(eventData.message)}</p>
+    ${eventData.details?.length ? `<ul class="ev-details">${eventData.details.map(d => `<li>${escapeHtml(d)}</li>`).join('')}</ul>` : ''}
+    ${buttons}
+    ${skip}
+  `;
+}
+
+/** What your choice did */
+export function renderOutcome(overlay: HTMLElement, eventData: GameEvent, choiceLabel: string, outcome: ChoiceOutcome, opts: EventViewOptions = {}): void {
+  const modal = $('.event-modal', overlay)!;
+  const tone = outcome.tone || 'info';
+  modal.className = `event-modal ev-card ev-outcome tone-${tone}`;
+  modal.onclick = null;
+  const { count, skip } = queueBits(opts);
+  const fight = outcome.events?.some(e => e.type === 'combat');
+  modal.innerHTML = `
+    <div class="ev-top"><span class="ev-kicker">${icon(KIND_ICON[eventKind(eventData)])} ${escapeHtml(eventData.title)}</span>${count}</div>
+    <div class="ev-chose">You: ${escapeHtml(choiceLabel)}</div>
+    <p class="ev-message ev-result">${escapeHtml(outcome.message)}</p>
+    ${chipsHtml(outcome.chips)}
+    <button class="btn ${fight ? 'btn-danger' : 'btn-primary'} ev-continue" id="btn-dismiss-event">${fight ? 'Fight' : 'Continue'}</button>
+    ${fight ? '' : skip}
+  `;
+}
+
+/** One card for everything that happened overnight that needs no decision */
+export function renderDigest(overlay: HTMLElement, state: GameState, items: GameEvent[], night: NightReport | null, opts: EventViewOptions = {}): void {
+  const modal = $('.event-modal', overlay)!;
+  modal.className = 'event-modal ev-card ev-digest';
+  modal.onclick = null;
+  const { count, skip } = queueBits(opts);
+  const summary: string[] = [];
+  if (night) {
+    if (night.income) summary.push(`+${moneyShort(night.income)} turf & property`);
+    if (night.bankInterest) summary.push(`bank +${moneyShort(night.bankInterest)}`);
+    if (night.debtInterest) summary.push(`debt +${moneyShort(night.debtInterest)}`);
+    if (night.upkeep) summary.push(`-${moneyShort(night.upkeep)} security`);
+    if (night.heat) summary.push(`${night.heat > 0 ? '+' : ''}${night.heat} heat`);
+  }
+  modal.innerHTML = `
+    <div class="ev-top"><span class="ev-kicker">${icon('news')} Overnight · Day ${state.day} · ${escapeHtml(state.location.name)}</span>${count}</div>
+    <h2 class="ev-title">Morning Report</h2>
+    ${chipsHtml(summary)}
+    <ul class="digest-list">
+      ${items.map(e => {
+        const k = eventKind(e);
+        const detail = e.details?.length ? e.details.join(' · ') : '';
+        return `<li class="digest-item tone-${eventTone(e)}">
+          <span class="digest-ico">${icon(KIND_ICON[k])}</span>
+          <div><div class="digest-title">${escapeHtml(e.title)}</div><div class="digest-text">${escapeHtml(e.message)}${detail ? ` <b>${escapeHtml(detail)}</b>` : ''}</div></div>
+        </li>`;
+      }).join('')}
+    </ul>
+    <button class="btn btn-primary ev-continue" id="btn-dismiss-event">Got it</button>
+    ${skip}
+  `;
+}
+
+// ---- Feed (the burner phone) ----
+export type FeedFilter = 'all' | 'money' | 'danger' | 'business';
+const FEED_FILTERS: Record<FeedFilter, { label: string; kinds: FeedKind[] | null }> = {
+  all: { label: 'All', kinds: null },
+  money: { label: 'Money', kinds: ['trade', 'money', 'lender', 'market'] },
+  danger: { label: 'Danger', kinds: ['combat', 'heat', 'street', 'news'] },
+  business: { label: 'Business', kinds: ['plug', 'crew', 'territory', 'cook', 'milestone'] },
+};
+
+export function renderFeed(panel: HTMLElement, state: GameState, filter: FeedFilter, unreadFrom: number): void {
+  const entries = (state.eventsLog || []).map((e, i) => ({ e, i }));
+  const kinds = FEED_FILTERS[filter].kinds;
+  const shown = entries.filter(({ e }) => !kinds || kinds.includes(e.kind || 'news')).reverse();
+  let lastDay = -1;
+  const rows: string[] = [];
+  for (const { e, i } of shown) {
+    if (e.day !== lastDay) {
+      lastDay = e.day;
+      rows.push(`<li class="feed-day"><span>Day ${e.day}</span>${e.city ? `<span>${escapeHtml(e.city)}</span>` : ''}</li>`);
+    }
+    rows.push(`<li class="feed-item tone-${e.tone || 'info'} ${i >= unreadFrom ? 'unread' : ''}">
+      <span class="feed-ico">${icon(KIND_ICON[e.kind || 'news'])}</span>
+      <div class="feed-body"><p>${escapeHtml(e.event)}${e.cashLost ? ` — lost ${money(e.cashLost)}` : ''}</p>${chipsHtml(e.chips)}</div>
+    </li>`);
+  }
+  panel.innerHTML = `
+    <div class="feed-top">
+      <div class="feed-grip" aria-hidden="true"></div>
+      <header class="feed-head">
+        <div class="feed-title">${icon('phone')} Burner <span class="feed-sub">${state.eventsLog?.length || 0} messages</span></div>
+        <button class="feed-close" id="feed-close" aria-label="Close feed">${icon('close')}</button>
+      </header>
+    </div>
+    <div class="feed-filters" role="tablist">
+      ${(Object.keys(FEED_FILTERS) as FeedFilter[]).map(f => `<button class="feed-filter ${f === filter ? 'active' : ''}" role="tab" aria-selected="${f === filter}" data-feed-filter="${f}">${FEED_FILTERS[f].label}</button>`).join('')}
+    </div>
+    <ol class="feed-list" id="feed-list">
+      ${rows.length ? rows.join('') : '<li class="feed-empty">Nothing yet. Make some moves.</li>'}
+    </ol>
   `;
 }
 
@@ -1380,10 +1648,10 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
     <div class="gameover-reason">${state.gameOverReason}</div>
     <div class="gameover-stats">
       <div class="stat-card"><div class="stat-label">Score</div><div class="stat-value">${state.score.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="stat-label">Net Worth</div><div class="stat-value">${money(netWorth)}</div></div>
+      <div class="stat-card"><div class="stat-label">Net Worth</div><div class="stat-value">${moneyShort(netWorth)}</div></div>
       <div class="stat-card"><div class="stat-label">Days</div><div class="stat-value">${state.day}</div></div>
       <div class="stat-card"><div class="stat-label">Health</div><div class="stat-value">${state.health}%</div></div>
-      <div class="stat-card"><div class="stat-label">Peak Cash</div><div class="stat-value">${money(state.highestCash)}</div></div>
+      <div class="stat-card"><div class="stat-label">Peak Cash</div><div class="stat-value">${moneyShort(state.highestCash)}</div></div>
       <div class="stat-card"><div class="stat-label">Kills</div><div class="stat-value">${state.kills}</div></div>
       <div class="stat-card"><div class="stat-label">Properties</div><div class="stat-value">${getOwnedProperties(state).length}</div></div>
       <div class="stat-card"><div class="stat-label">Gov Strikes</div><div class="stat-value">${state.governmentStrikes}</div></div>
@@ -1404,14 +1672,8 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
     </div>
   `;
 
-  // Draw net worth chart in game over stats if available
-  const history = state.stats?.netWorthHistory || [];
-  if (history.length >= 1) {
-    requestAnimationFrame(() => {
-      const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
-      if (canvas) drawNetWorthChart(canvas, history);
-    });
-  }
+  // Net worth chart lives in a collapsed <details>; it draws once it has a size
+  mountNetWorthChart(container, state.stats?.netWorthHistory || []);
 
   $('#btn-save-score', container)!.addEventListener('click', () => {
     const name = ($('#player-name', container) as HTMLInputElement).value.trim() || 'ANON';
@@ -1619,19 +1881,36 @@ export function renderStats(container: HTMLElement, state: GameState): void {
     ${generateStatsHTML(state)}
   `;
 
-  const history = state.stats?.netWorthHistory || [];
-  if (history.length >= 1) {
-    requestAnimationFrame(() => {
-      const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
-      if (canvas) drawNetWorthChart(canvas, history);
-    });
+  mountNetWorthChart(container, state.stats?.netWorthHistory || []);
+}
+
+/** Draw the chart whenever its box gets (or changes) a size — covers hidden tabs and collapsed sections */
+function mountNetWorthChart(container: HTMLElement, history: NetWorthEntry[]): void {
+  const canvas = container.querySelector('#stats-chart') as HTMLCanvasElement | null;
+  if (!canvas?.parentElement) return;
+  if (history.length < 2) {
+    canvas.replaceWith(Object.assign(document.createElement('p'), {
+      className: 'chart-empty', textContent: 'Your net worth chart fills in after a couple of days.',
+    }));
+    return;
   }
+  const draw = () => drawNetWorthChart(canvas, history);
+  if (typeof ResizeObserver === 'undefined') { requestAnimationFrame(draw); return; }
+  let lastWidth = 0;
+  const ro = new ResizeObserver(entries => {
+    if (!canvas.isConnected) { ro.disconnect(); return; }
+    const w = Math.round(entries[0].contentRect.width);
+    if (w >= 10 && w !== lastWidth) { lastWidth = w; draw(); }
+  });
+  ro.observe(canvas.parentElement);
 }
 
 function drawNetWorthChart(canvas: HTMLCanvasElement, history: NetWorthEntry[]): void {
   const ctx = canvas.getContext('2d')!;
   const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.parentElement!.getBoundingClientRect();
+  const parent = canvas.parentElement!;
+  const pad = parseFloat(getComputedStyle(parent).paddingLeft) + parseFloat(getComputedStyle(parent).paddingRight);
+  const rect = { width: parent.clientWidth - (pad || 0) };
   if (rect.width < 10) return; // tab not visible yet
   canvas.width = rect.width * dpr;
   canvas.height = 250 * dpr;

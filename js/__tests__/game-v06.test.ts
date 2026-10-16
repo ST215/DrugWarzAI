@@ -5,7 +5,7 @@ import {
   getPlugTrust, getBuyoutCost, getMaxFront, interactDealer, combatAction, getFleeChance,
   claimTerritory, upgradeTerritory, loseTerritoryLevel, getTerritoryIncome, getTerritoryDiscount,
   isKingpin, getFlightRisk, getWealthPressure, getWealthEventChance, applyEventChoice,
-  stayNight, travel, retire, getNetWorth, getBankInterest, getMaxLoan, borrowLoan, getLoanSharkThresholds,
+  stayNight, travel, retire, resolveEventChoice, getNetWorth, getBankInterest, getMaxLoan, borrowLoan, getLoanSharkThresholds,
 } from '../../js/game.ts';
 import { DRUGS, LOCATIONS, NPC_DEALERS, TERRITORY_LEVELS, ENCOUNTER_TYPES } from '../../js/data.ts';
 import { createTestState } from './helpers/state-factory.ts';
@@ -338,8 +338,9 @@ describe('economy scaling', () => {
   });
 
   it('loans scale past $1M', () => {
+    // $100M net worth qualifies for The General, who lends 1x net worth
     const state = createTestState({ cash: 100_000_000, debt: 0 });
-    expect(getMaxLoan(state)).toBe(50_000_000);
+    expect(getMaxLoan(state)).toBe(100_000_000);
   });
 });
 
@@ -374,21 +375,47 @@ describe('travel still works end to end', () => {
 });
 
 describe('loan shark', () => {
-  it('enforcers shake you down for cash before they hurt you', () => {
-    const state = createTestState({ cash: 100_000, debt: 30_000, health: 100, loanGraceDays: 0 });
+  const lateLoan = (overrides: Record<string, any> = {}) => createTestState({
+    day: 12, debt: 30_000, health: 100, loanGraceDays: 0,
+    loan: { lenderId: 'vinnie', principal: 20_000, rate: 0.1, borrowedDay: 1, dueDay: 12, strikes: 0, extensions: 0 },
+    ...overrides,
+  });
+
+  it('collectors show up with choices once you are late', () => {
+    const state = lateLoan({ cash: 100_000 });
     mockRandomFixed(0.99);
-    stayNight(state);
+    const events = stayNight(state).events;
+    const collect = events.find(e => e.type === 'lender_collect');
+    expect(collect).toBeDefined();
+    expect(collect!.choices!.map(c => c.effect)).toEqual(['lender_pay', 'lender_shakedown', 'lender_extend', 'lender_fight']);
+    expect(state.loan!.strikes).toBe(1);
+  });
+
+  it('enforcers shake you down for cash before they hurt you', () => {
+    const state = lateLoan({ cash: 100_000 });
+    mockRandomFixed(0.99);
+    const collect = stayNight(state).events.find(e => e.type === 'lender_collect')!;
+    resolveEventChoice(state, collect, 1);
     // 30000 * 1.1 = 33000 owed; they take it all from the 60% of cash they can grab
     expect(state.debt).toBe(0);
     expect(state.cash).toBe(100_000 - 33_000);
     expect(state.health).toBe(100);
+    expect(state.loan).toBeNull();
   });
 
   it('broke players get beaten', () => {
-    const state = createTestState({ cash: 0, debt: 30_000, health: 100, loanGraceDays: 0 });
+    const state = lateLoan({ cash: 0 });
+    mockRandomFixed(0.99);
+    const collect = stayNight(state).events.find(e => e.type === 'lender_collect')!;
+    resolveEventChoice(state, collect, 1);
+    expect(state.health).toBeLessThan(100);
+  });
+
+  it('three strikes and the lender starts hunting you', () => {
+    const state = lateLoan({ cash: 0, loan: { lenderId: 'vinnie', principal: 20_000, rate: 0.1, borrowedDay: 1, dueDay: 12, strikes: 2, extensions: 0 } });
     mockRandomFixed(0.99);
     stayNight(state);
-    expect(state.health).toBeLessThan(100);
+    expect(state.lenderHostility!.vinnie).toBe(1);
   });
 
   it('thresholds scale with what you borrowed', () => {

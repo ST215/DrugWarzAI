@@ -17,7 +17,6 @@ import {
   GAME_CONFIG,
   FLAVOR_MESSAGES,
   WEALTH_EVENTS,
-  INTERACTIVE_EVENTS,
   CITY_STAY_EVENTS,
   PRECURSORS,
   RECIPES,
@@ -26,9 +25,15 @@ import {
   PLUG_BUYOUT_MULTIPLIER,
   PLUG_BUYOUT_TRUST,
   MILESTONES,
+  LENDERS,
+  SECURITY_TIERS,
+  PACE_CONFIG,
 } from './data.ts';
 
-import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob, MarketMemory, NpcDealer, TerritoryLevel, TeammateInstance } from './types.ts';
+import { STORYLETS, getStorylet } from './storylets.ts';
+import type { StoryKit, Storylet, Foe } from './storylets.ts';
+
+import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob, MarketMemory, NpcDealer, TerritoryLevel, TeammateInstance, FeedKind, FeedTone, ChoiceOutcome, DirectorState, Lender, LoanState, Pace, SecurityTier } from './types.ts';
 
 // ---- Utility ----
 function rand(min: number, max: number): number {
@@ -74,6 +79,61 @@ function hurt(state: GameState, amount: number, cause: string): void {
   if (state.health <= 0 && !state.gameOverReason) state.gameOverReason = cause;
 }
 
+// ---- Feed ----
+const FEED_CAP = 600;
+
+/** Compact money for feed chips: $950, $12.4K, $3.2M */
+export function shortMoney(n: number): string {
+  const sign = n < 0 ? '-' : '';
+  const a = Math.abs(n);
+  if (a >= 1e12) return `${sign}$${(a / 1e12).toFixed(a >= 1e13 ? 1 : 2)}T`;
+  if (a >= 1e9) return `${sign}$${(a / 1e9).toFixed(a >= 1e10 ? 1 : 2)}B`;
+  if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
+  if (a >= 1e4) return `${sign}$${(a / 1e3).toFixed(1)}K`;
+  return `${sign}$${Math.round(a).toLocaleString()}`;
+}
+
+/** Add a line to the running feed (the phone) */
+export function logFeed(state: GameState, text: string, kind: FeedKind = 'news', tone: FeedTone = 'info', chips?: string[]): void {
+  if (!state.eventsLog) state.eventsLog = [];
+  state.eventsLog.push({ day: state.day, event: text, kind, tone, city: state.location?.name, ...(chips && chips.length ? { chips } : {}) });
+  if (state.eventsLog.length > FEED_CAP) {
+    const drop = state.eventsLog.length - FEED_CAP;
+    state.eventsLog.splice(0, drop);
+    if (state.feedSeen) state.feedSeen = Math.max(0, state.feedSeen - drop);
+  }
+}
+
+const EVENT_KIND: Record<string, FeedKind> = {
+  price: 'market', windfall: 'money', loss: 'street', heat: 'heat', encounter: 'street',
+  government_strike: 'heat', wealth_event: 'money', milestone: 'milestone', loan_shark: 'lender', lender: 'lender',
+  teammate: 'crew', cook: 'cook', turf_war: 'territory', consignment_warning: 'plug', consignment_default: 'plug',
+  consignment_intercept: 'heat', city_stay: 'street', combat: 'combat', security: 'money',
+};
+
+function toneOf(e: GameEvent): FeedTone {
+  if (e.type === 'milestone') return 'good';
+  if (['government_strike', 'consignment_default', 'consignment_intercept', 'wealth_event', 'loss'].includes(e.type)) return 'bad';
+  if (e.type === 'loan_shark' || e.type === 'lender' || e.type === 'heat' || e.type === 'consignment_warning') return 'warn';
+  if (e.type === 'windfall') return 'good';
+  if (/BUSTED|FLED|DISASTER|SEIZED|LOST/i.test(e.title)) return 'bad';
+  return 'info';
+}
+
+/** Log the events that need no decision; choices are logged when they're made */
+export function logEvents(state: GameState, events: GameEvent[]): void {
+  for (const e of events) {
+    if (e.type === 'combat' || (e.choices && e.choices.length > 0)) continue;
+    const kind = e.kind || EVENT_KIND[e.type] || 'news';
+    const line = e.details?.length ? `${stripIcon(e.title)} — ${e.details[0]}` : `${stripIcon(e.title)} — ${e.message}`;
+    logFeed(state, line, kind, toneOf(e));
+  }
+}
+
+function stripIcon(title: string): string {
+  return title.replace(/^[^\p{L}\p{N}]+/u, '').trim() || title;
+}
+
 function getFlavorMessage(category: string, key: string, ...args: unknown[]): string | null {
   const cat = (FLAVOR_MESSAGES as unknown as Record<string, Record<string, ((...a: any[]) => string)[]>>)[category];
   if (!cat) return null;
@@ -83,7 +143,11 @@ function getFlavorMessage(category: string, key: string, ...args: unknown[]): st
 }
 
 // ---- State Factory ----
-export function createGameState(mode: string = 'classic'): GameState {
+export function newDirector(): DirectorState {
+  return { quietDays: 0, lastFired: {}, done: [], scheduled: [], beats: 0, flags: {} };
+}
+
+export function createGameState(mode: string = 'classic', pace: Pace = 'street'): GameState {
   const config = GAME_CONFIG[mode];
   const startLocation = LOCATIONS.find(l => l.id === 'atlanta') || pick(LOCATIONS.filter(l => l.region === 'usa'));
   const startMarket: MarketMemory = { day: 1, level: generatePrices(startLocation), history: {} };
@@ -175,6 +239,20 @@ export function createGameState(mode: string = 'classic'): GameState {
     labLevels: {},
     totalCooks: 0,
     precursorPrices: {},
+    // v0.7
+    pace,
+    director: newDirector(),
+    loan: config.startingDebt > 0 ? {
+      lenderId: 'vinnie', principal: config.startingDebt, rate: LOAN_SHARK.interestRate,
+      borrowedDay: 1, dueDay: 1 + LENDERS[0].termDays, strikes: 0, extensions: 0,
+    } : null,
+    currentInterestRate: config.startingDebt > 0 ? LOAN_SHARK.interestRate : null,
+    loanPrincipal: config.startingDebt,
+    lenderHostility: {},
+    lenderRep: {},
+    security: 0,
+    pendingEvents: [],
+    feedSeen: 0,
   };
 }
 
@@ -421,27 +499,72 @@ export function sellDrug(state: GameState, drugId: string, quantity: number) {
 }
 
 // ---- Actions: Finance ----
+export function getLender(id: string | undefined): Lender {
+  return LENDERS.find(l => l.id === id) || LENDERS[0];
+}
+
+/** The lender holding your current debt */
+export function getCurrentLender(state: GameState): Lender | null {
+  if (state.debt <= 0) return null;
+  return getLender(state.loan?.lenderId);
+}
+
+/** Lenders who'll take your call at your net worth, cheapest last */
+export function getAvailableLenders(state: GameState): Lender[] {
+  const nw = getNetWorth(state);
+  // The neighborhood shark lends to anyone with a pulse
+  return LENDERS.filter(l => l.minNetWorth <= 0 || nw >= l.minNetWorth);
+}
+
+export function isLenderHostile(state: GameState, lenderId: string): boolean {
+  return (state.lenderHostility?.[lenderId] || 0) > 0;
+}
+
+/** On-time repayments earn better terms: +25% limit and -10% interest each, up to 3 */
+function lenderRep(state: GameState, lenderId: string): number {
+  return Math.min(3, state.lenderRep?.[lenderId] || 0);
+}
+
+export function getLenderMaxLoan(state: GameState, lender: Lender): number {
+  const nw = Math.max(0, getNetWorth(state));
+  const base = Math.max(5000, Math.round(nw * lender.netWorthRatio));
+  return Math.round(Math.min(base, lender.maxLoan) * (1 + lenderRep(state, lender.id) * 0.25));
+}
+
+export function getLenderRate(state: GameState, lender: Lender): number {
+  return lender.rate * (1 - lenderRep(state, lender.id) * 0.1);
+}
+
 export function payDebt(state: GameState, amount: number) {
   const payment = Math.min(amount, state.cash, state.debt);
   if (payment <= 0) return { success: false, message: 'Nothing to pay!' };
+  const lender = getCurrentLender(state) || LENDERS[0];
   state.cash -= payment;
   state.debt -= payment;
-  // Grace period: 3 days after any payment before loan shark gets aggressive again
+  // Grace period: 3 days after any payment before collectors get aggressive again
   state.loanGraceDays = 3;
   if (state.debt <= 0) {
-    state.loansRepaid = (state.loansRepaid || 0) + 1;
-    state.currentInterestRate = null;
-    state.loanGraceDays = 0;
+    clearLoan(state, lender);
+    return { success: true, message: lender.messages.paid };
   }
-  return {
-    success: true,
-    message: state.debt <= 0
-      ? LOAN_SHARK.messages.paid
-      : `Paid $${payment.toLocaleString()}. Remaining: $${state.debt.toLocaleString()}. 3-day grace period.`,
-  };
+  return { success: true, message: `Paid $${payment.toLocaleString()} to ${lender.name}. Remaining: $${state.debt.toLocaleString()}.` };
 }
 
-/** When the shark starts warning you and when the enforcers show up */
+/** Debt is gone: bank the reputation (if on time) and call off any hunt */
+function clearLoan(state: GameState, lender: Lender): void {
+  const onTime = !state.loan || state.day <= state.loan.dueDay;
+  state.debt = 0;
+  state.loansRepaid = (state.loansRepaid || 0) + 1;
+  state.currentInterestRate = null;
+  state.loanGraceDays = 0;
+  if (!state.lenderRep) state.lenderRep = {};
+  if (onTime) state.lenderRep[lender.id] = (state.lenderRep[lender.id] || 0) + 1;
+  if (state.lenderHostility) delete state.lenderHostility[lender.id];
+  state.loan = null;
+  logFeed(state, `Paid off ${lender.name}${onTime ? ' on time — better terms next time' : ''}.`, 'lender', 'good');
+}
+
+/** Kept for older callers: the debt levels where collectors warn and where they get rough */
 export function getLoanSharkThresholds(state: GameState): { warning: number; violence: number } {
   const principal = state.loanPrincipal ?? LOAN_SHARK.initialDebt;
   return {
@@ -450,32 +573,81 @@ export function getLoanSharkThresholds(state: GameState): { warning: number; vio
   };
 }
 
+/** Days until the current loan is due (negative = overdue) */
+export function getLoanDaysLeft(state: GameState): number | null {
+  if (state.debt <= 0 || !state.loan) return null;
+  return state.loan.dueDay - state.day;
+}
+
 // ---- Actions: Borrow Loan ----
-/** Loan sharks will front half your net worth — enough to matter at any scale */
-export const MAX_LOAN = 250_000_000;
+/** Hard ceiling across all lenders */
+export const MAX_LOAN = 10_000_000_000;
+
+/** The most anyone will lend you right now (the best lender you qualify for) */
 export function getMaxLoan(state: GameState): number {
-  const netWorth = getNetWorth(state);
-  return Math.min(Math.max(5000, Math.round(netWorth * 0.5)), MAX_LOAN);
+  const options = getAvailableLenders(state).filter(l => !isLenderHostile(state, l.id));
+  return options.length ? Math.max(...options.map(l => getLenderMaxLoan(state, l))) : 0;
 }
 
-export function getLoanInterestRate(state: GameState, amount: number): number {
-  const netWorth = Math.max(1, getNetWorth(state));
-  // Interest scales with risk: 8% base + up to 15% more for high-risk ratios
-  return Math.min(0.30, 0.08 + (amount / netWorth) * 0.15);
+export function getLoanInterestRate(state: GameState, amount: number, lenderId?: string): number {
+  const lender = lenderId ? getLender(lenderId) : pickLenderFor(state, amount);
+  return getLenderRate(state, lender);
 }
 
-export function borrowLoan(state: GameState, amount: number) {
+/** Cheapest available lender that will cover the amount */
+function pickLenderFor(state: GameState, amount: number): Lender {
+  const options = getAvailableLenders(state)
+    .filter(l => !isLenderHostile(state, l.id) && getLenderMaxLoan(state, l) >= amount)
+    .sort((a, b) => getLenderRate(state, a) - getLenderRate(state, b));
+  return options[0] || LENDERS[0];
+}
+
+export function borrowLoan(state: GameState, amount: number, lenderId?: string) {
   if (state.debt > 0) return { success: false, message: 'Pay off your current debt first!' };
   if (amount < 5000) return { success: false, message: 'Minimum loan is $5,000.' };
-  const maxLoan = getMaxLoan(state);
-  if (amount > maxLoan) return { success: false, message: `Max loan is $${maxLoan.toLocaleString()} based on your net worth.` };
+  const lender = lenderId ? getLender(lenderId) : pickLenderFor(state, amount);
+  if (lender.minNetWorth > 0 && getNetWorth(state) < lender.minNetWorth) return { success: false, message: `${lender.name} doesn't take meetings under ${shortMoney(lender.minNetWorth)} net worth.` };
+  if (isLenderHostile(state, lender.id)) return { success: false, message: `${lender.name} wants you dead, not in debt.` };
+  const maxLoan = getLenderMaxLoan(state, lender);
+  if (amount > maxLoan) return { success: false, message: `Max loan from ${lender.name} is $${maxLoan.toLocaleString()} based on your net worth.` };
 
-  const interestRate = getLoanInterestRate(state, amount);
+  const interestRate = getLenderRate(state, lender);
   state.cash += amount;
   state.debt = amount;
   state.loanPrincipal = amount;
   state.currentInterestRate = interestRate;
-  return { success: true, message: `Borrowed $${amount.toLocaleString()} at ${Math.round(interestRate * 100)}% daily interest. Don't be late.` };
+  state.loan = { lenderId: lender.id, principal: amount, rate: interestRate, borrowedDay: state.day, dueDay: state.day + lender.termDays, strikes: 0, extensions: 0 };
+  logFeed(state, `Borrowed ${shortMoney(amount)} from ${lender.name} at ${(interestRate * 100).toFixed(1)}%/day. Due day ${state.loan.dueDay}.`, 'lender', 'warn');
+  return { success: true, message: `Borrowed $${amount.toLocaleString()} from ${lender.name} at ${(interestRate * 100).toFixed(1)}% daily. Due in ${lender.termDays} days.` };
+}
+
+/** Buy more time: 10% of what you owe goes on the debt, due date moves out */
+export function extendLoan(state: GameState): ActionResult {
+  if (!state.loan || state.debt <= 0) return { success: false, message: 'No loan to extend.' };
+  const lender = getLender(state.loan.lenderId);
+  if (state.loan.extensions >= 2) return { success: false, message: `${lender.name} is done negotiating.` };
+  const fee = Math.round(state.debt * 0.1);
+  state.debt += fee;
+  state.loan.extensions++;
+  state.loan.dueDay = Math.max(state.loan.dueDay, state.day) + Math.ceil(lender.termDays / 2);
+  logFeed(state, `${lender.name} gave you until day ${state.loan.dueDay}. Fee: ${shortMoney(fee)}.`, 'lender', 'warn');
+  return { success: true, message: `Extended to day ${state.loan.dueDay}. ${shortMoney(fee)} added to the debt.` };
+}
+
+// ---- Security ----
+export function getSecurity(state: GameState): SecurityTier | null {
+  return SECURITY_TIERS.find(t => t.level === (state.security || 0)) || null;
+}
+
+export function buySecurity(state: GameState, level: number): ActionResult {
+  const tier = SECURITY_TIERS.find(t => t.level === level);
+  if (!tier) return { success: false, message: 'Unknown security tier.' };
+  if ((state.security || 0) >= level) return { success: false, message: 'You already have that.' };
+  if (state.cash < tier.price) return { success: false, message: `Need ${shortMoney(tier.price)} in cash.` };
+  state.cash -= tier.price;
+  state.security = level;
+  logFeed(state, `Hired ${tier.name}. Upkeep ${shortMoney(tier.upkeep)}/day.`, 'money', 'good');
+  return { success: true, message: `${tier.emoji} ${tier.name} hired. ${shortMoney(tier.upkeep)}/day upkeep.` };
 }
 
 /**
@@ -959,7 +1131,6 @@ function completeCook(state: GameState, job: CookJob): GameEvent {
       details.push('Lab destroyed in explosion!');
     }
 
-    state.eventsLog.push({ day: state.day, event: `Cook disaster: ${recipe.name}` });
     return {
       type: 'cook_disaster',
       title: `💥 COOK DISASTER — ${recipe.name.toUpperCase()}`,
@@ -1001,7 +1172,6 @@ function completeCook(state: GameState, job: CookJob): GameEvent {
 
   const drugName = getDrugName(recipe.outputDrug);
   const statusLabel = isPartial ? 'PARTIAL SUCCESS' : 'SUCCESS';
-  state.eventsLog.push({ day: state.day, event: `Cooked ${recipe.name}: ${added} ${drugName}` });
 
   return {
     type: isPartial ? 'cook_partial' : 'cook_success',
@@ -1232,6 +1402,15 @@ function startCombat(state: GameState, encounter: EncounterType, opener: string)
   };
 }
 
+/** What attacking a plug would look like: their crew and your odds right now */
+export function previewPlugFight(state: GameState, dealerId: string): { encounter: EncounterType; odds: number } | null {
+  const dealerData = getDealer(dealerId);
+  const rel = state.dealers[dealerId];
+  if (!dealerData || !rel) return null;
+  const crew = dealerCrew(dealerData, 'dealer_', rel.status === 'allied' ? 0.7 : 1, '');
+  return { encounter: crew, odds: estimateWinChance(state, crew, crew.enemyHP, 400) };
+}
+
 export function interactDealer(state: GameState, dealerId: string, action: string): InteractResult {
   const dealerData = getDealer(dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
@@ -1349,12 +1528,15 @@ export function getTerritoryDiscount(state: GameState, locationId: string): numb
   return getTerritoryLevel(state, locationId)?.discount ?? 1;
 }
 
+/** Owning every plug city makes the whole network pay better */
+export const KINGPIN_INCOME_MULT = 1.5;
+
 export function getTerritoryIncome(state: GameState): number {
   let total = 0;
   for (const locId of Object.keys(state.territories || {})) {
     total += getTerritoryLevel(state, locId)?.incomePerDay ?? 0;
   }
-  return total;
+  return state.kingpin ? Math.round(total * KINGPIN_INCOME_MULT) : total;
 }
 
 /** Take over a plug's city (after beating their crew or buying them out) */
@@ -1369,7 +1551,7 @@ export function claimTerritory(state: GameState, dealerId: string): string {
   const level = TERRITORY_LEVELS[0];
   state.territories[dealerData.location] = { dealerId, discount: level.discount, level: 1, since: state.day };
   const cityName = LOCATIONS.find(l => l.id === dealerData.location)?.name || dealerData.location;
-  state.eventsLog.push({ day: state.day, event: `Took over ${cityName}` });
+  logFeed(state, `Took over ${cityName}.`, 'territory', 'good');
   return `${cityName} is your territory: ${Math.round((1 - level.discount) * 100)}% off buys there and ${money(level.incomePerDay)}/day.`;
 }
 
@@ -1546,32 +1728,66 @@ function loadMarket(state: GameState): void {
   updateSessionHighLow(state);
 }
 
+/** Money and meters that moved overnight — shown at the top of the morning report */
+export interface NightReport {
+  income: number;
+  bankInterest: number;
+  debtInterest: number;
+  upkeep: number;
+  heat: number;
+  health: number;
+}
+
 /** Everything that happens overnight, wherever you are */
 function runOvernight(state: GameState, layingLow: boolean): GameEvent[] {
   if (state.stats) {
     state.stats.netWorthHistory.push({ day: state.day, value: getNetWorth(state) });
-    if (state.stats.netWorthHistory.length > 200) state.stats.netWorthHistory.shift();
+    if (state.stats.netWorthHistory.length > 400) state.stats.netWorthHistory.shift();
   }
+  const heatBefore = state.heat, healthBefore = state.health;
+  const report: NightReport = { income: 0, bankInterest: 0, debtInterest: 0, upkeep: 0, heat: 0, health: 0 };
 
   loadMarket(state);
 
-  // Shark interest compounds until you owe 10x what you borrowed — then it's just enforcers
+  // Interest compounds until you owe 10x what you borrowed — then it's just collectors
   if (state.debt > 0) {
     const cap = Math.max(state.debt, (state.loanPrincipal ?? LOAN_SHARK.initialDebt) * 10);
+    const before = state.debt;
     state.debt = Math.min(cap, Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate))));
+    report.debtInterest = state.debt - before;
   }
-  state.bank += getBankInterest(state.bank);
+  report.bankInterest = getBankInterest(state.bank);
+  state.bank += report.bankInterest;
 
   const dailyIncome = getDailyPropertyIncome(state) + getTerritoryIncome(state);
   if (dailyIncome > 0) {
     state.cash += dailyIncome;
     state.totalPropertyIncome += dailyIncome;
+    report.income = dailyIncome;
+  }
+
+  const events: GameEvent[] = [];
+
+  // Security gets paid first; if you can't, they walk (one tier at a time)
+  const sec = getSecurity(state);
+  if (sec) {
+    if (state.cash >= sec.upkeep) {
+      state.cash -= sec.upkeep;
+      report.upkeep = sec.upkeep;
+    } else if (state.bank >= sec.upkeep) {
+      state.bank -= sec.upkeep;
+      report.upkeep = sec.upkeep;
+    } else {
+      state.security = Math.max(0, (state.security || 0) - 1);
+      events.push({ type: 'security', kind: 'money', title: `${sec.emoji} ${sec.name.toUpperCase()} QUIT`, message: `You couldn't make payroll, so your ${sec.name.toLowerCase()} walked off the job.` });
+    }
   }
 
   // Heat decays, but big territories draw attention of their own
   let territoryHeat = 0;
   for (const locId of Object.keys(state.territories || {})) territoryHeat += getTerritoryLevel(state, locId)?.heat ?? 0;
-  state.heat = clamp(state.heat - getHeatDecay(state.heat, layingLow) + Math.round(territoryHeat), 0, 100);
+  const islandCooling = state.director?.flags?.island ? 4 : 0;
+  state.heat = clamp(state.heat - getHeatDecay(state.heat, layingLow) - islandCooling + Math.round(territoryHeat), 0, 100);
 
   if (state.health > 0 && state.health < state.maxHealth) {
     state.health = clamp(state.health + 3, 0, state.maxHealth);
@@ -1584,8 +1800,17 @@ function runOvernight(state: GameState, layingLow: boolean): GameEvent[] {
   const teammateEvents = processTeammates(state);
   const cookEvents = processCookJobs(state);
   state.precursorPrices = generatePrecursorPrices(state.location);
-  return [...teammateEvents, ...cookEvents, ...processEvents(state)];
+  events.push(...teammateEvents, ...cookEvents, ...processEvents(state));
+
+  report.heat = state.heat - heatBefore;
+  report.health = state.health - healthBefore;
+  lastNight = report;
+  return events;
 }
+
+let lastNight: NightReport | null = null;
+/** What changed overnight on the most recent day advance */
+export function getLastNight(): NightReport | null { return lastNight; }
 
 /** A hostile plug's crew may jump you in their city */
 function checkPlugAmbush(state: GameState): GameEvent | null {
@@ -1605,13 +1830,11 @@ function checkMilestones(state: GameState): GameEvent[] {
   for (const m of MILESTONES) {
     if (netWorth >= m.amount && !state.milestones.includes(m.amount)) {
       state.milestones.push(m.amount);
-      state.eventsLog.push({ day: state.day, event: m.title });
       events.push({ type: 'milestone', title: m.title, message: m.message, details: [`Net worth: ${money(netWorth)}`] });
     }
   }
   if (!state.kingpin && isKingpin(state)) {
     state.kingpin = true;
-    state.eventsLog.push({ day: state.day, event: 'Became Kingpin' });
     events.push({
       type: 'milestone',
       title: '👑 KINGPIN',
@@ -1696,13 +1919,17 @@ export function travel(state: GameState, locationId: string) {
     }
   }
 
-  const combatEvent = checkCombatEncounter(state) || checkPlugAmbush(state);
+  // A street fight and a story fight on the same night is too much
+  const storyFight = events.some(e => e.type === 'combat') || !!state.combat;
+  const combatEvent = storyFight ? null : (checkCombatEncounter(state) || checkPlugAmbush(state));
   if (combatEvent) events.push(combatEvent);
   events.push(...checkMilestones(state));
 
   checkGameOver(state);
   state.highestCash = Math.max(state.highestCash, state.cash);
   const flavorMessage = getFlavorMessage('travel', newLocation.id, newLocation.name);
+  logFeed(state, flavorMessage || `Arrived in ${newLocation.name}.`, 'travel', 'info', travelCost > 0 ? [`-${shortMoney(travelCost)}`] : undefined);
+  logEvents(state, events);
   return { success: true, events, flavorMessage };
 }
 
@@ -1744,13 +1971,15 @@ export function stayNight(state: GameState) {
   }
 
   // A plug you're at war with still knows where you sleep
-  const ambush = checkPlugAmbush(state);
+  const ambush = state.combat || events.some(e => e.type === 'combat') ? null : checkPlugAmbush(state);
   if (ambush) events.push(ambush);
   events.push(...checkMilestones(state));
 
   checkGameOver(state);
   state.highestCash = Math.max(state.highestCash, state.cash);
   const flavorMessage = pick(FLAVOR_MESSAGES.stayNight)(state.location.name);
+  logFeed(state, flavorMessage, 'travel', 'info');
+  logEvents(state, events);
   return { success: true, events, flavorMessage };
 }
 
@@ -1768,13 +1997,14 @@ export function retire(state: GameState): ActionResult {
 // ---- Combat ----
 function checkCombatEncounter(state: GameState): GameEvent | null {
   const loc = state.location;
-  // Base 1.5% per danger level, scaled by heat (low heat = fewer encounters)
-  const heatFactor = Math.max(0.2, state.heat / 100);
-  const encounterChance = loc.dangerLevel * 0.015 * heatFactor;
+  // 6% + 1.2% per danger level, scaled by heat (0.6x cold to 1.4x at max) and the run's pace
+  const heatFactor = 0.6 + (state.heat / 100) * 0.8;
+  const encounterChance = (0.06 + loc.dangerLevel * 0.012) * heatFactor * paceOf(state).fights;
 
   if (Math.random() > encounterChance) return null;
 
-  const netWorth = getNetWorth(state);
+  // Being in debt shouldn't count as being poorer than broke
+  const netWorth = Math.max(0, getNetWorth(state));
 
   // Filter by region first
   let candidates = ENCOUNTER_TYPES.filter(e => {
@@ -1790,14 +2020,15 @@ function checkCombatEncounter(state: GameState): GameEvent | null {
     return true;
   });
 
-  if (candidates.length === 0) candidates = ENCOUNTER_TYPES.filter(e => !e.region && (!e.minHeat || state.heat >= e.minHeat));
+  if (candidates.length === 0) candidates = ENCOUNTER_TYPES.filter(e => !e.region && (e.tier ?? 1) <= 2 && (!e.minHeat || state.heat >= e.minHeat));
 
   // Weight toward highest eligible tier — top tier gets 3x weight, second tier gets 2x
   const maxTier = Math.max(...candidates.map(e => e.tier ?? 1));
   const weighted: EncounterType[] = [];
   for (const c of candidates) {
     const tier = c.tier ?? 1;
-    const weight = tier === maxTier ? 3 : tier === maxTier - 1 ? 2 : 1;
+    // The big-money threats (tier 5+) are a real risk, not the default greeting
+    const weight = tier >= 5 ? 1 : tier === maxTier ? 3 : tier === maxTier - 1 ? 2 : 1;
     for (let i = 0; i < weight; i++) weighted.push(c);
   }
 
@@ -1823,117 +2054,194 @@ export function getFleeChance(state: GameState): number {
   return Math.min(0.95, state.combat.encounter.fleeChance + (state.combat.fleeAttempts || 0) * 0.15);
 }
 
+const SECURITY_ACCURACY = 0.85;
+
+/** Most a bribe can cost by encounter tier — a beat cop won't take $20M off a kingpin */
+const BRIBE_CAPS = [10_000, 5_000, 25_000, 100_000, 500_000, 3_000_000, 10_000_000, 25_000_000];
+
+/** What it costs to bribe your way out (0 if they can't be bought) */
+export function getBribeCost(state: GameState, enc: EncounterType): number {
+  if (enc.bribeCost <= 0) return 0;
+  const cap = BRIBE_CAPS[Math.min(BRIBE_CAPS.length - 1, enc.tier ?? 0)];
+  const cost = Math.min(Math.round(state.cash * enc.bribeCost), cap);
+  return state.hasBribeKit ? Math.round(cost * 0.5) : cost;
+}
+const COVER_DAMAGE = 0.35;
+const BRACED_BONUS = 0.2;
+
+/** Damage after your security soaks some and armor takes the rest first */
+function absorbHit(state: GameState, raw: number): { dmg: number; absorbed: number } {
+  const sec = getSecurity(state);
+  let dmg = Math.round(raw * (1 - (sec?.reduction || 0)));
+  let absorbed = 0;
+  if (state.armor > 0 && dmg > 0) {
+    absorbed = Math.min(dmg, state.armor);
+    state.armor -= absorbed;
+    dmg -= absorbed;
+  }
+  return { dmg: Math.max(0, dmg), absorbed };
+}
+
+/**
+ * Odds you win by fighting it out from here (Monte Carlo over your current
+ * health, armor, ammo, weapon and security). Shown before you commit.
+ */
+export function estimateWinChance(state: GameState, enc: EncounterType, enemyHP: number = enc.enemyHP, runs: number = 300): number {
+  const sec = getSecurity(state);
+  let wins = 0;
+  for (let r = 0; r < runs; r++) {
+    let hp = state.health, armor = state.armor, ammo = state.ammo, foe = enemyHP;
+    for (let round = 0; round < 60 && hp > 0 && foe > 0; round++) {
+      const hasAmmo = !state.weapon.ammoCapacity || ammo > 0;
+      const w = hasAmmo ? state.weapon : WEAPONS[0];
+      if (state.weapon.ammoCapacity && ammo > 0) ammo--;
+      if (Math.random() < w.accuracy) foe -= w.damage;
+      if (sec && Math.random() < SECURITY_ACCURACY) foe -= sec.damage;
+      if (foe <= 0) break;
+      if (Math.random() < enc.enemyAccuracy) {
+        let dmg = Math.round(enc.enemyDamage * (1 - (sec?.reduction || 0)));
+        const a = Math.min(dmg, armor); armor -= a; dmg -= a;
+        hp -= dmg;
+      }
+    }
+    if (foe <= 0 && hp > 0) wins++;
+  }
+  return wins / runs;
+}
+
+function endCombatWin(state: GameState, log: string[]): CombatActionResult {
+  const combat = state.combat!;
+  const enc = combat.encounter;
+  combat.resolved = true;
+  combat.result = 'win';
+  const loot = rand(enc.lootCash.min, enc.lootCash.max);
+  state.cash += loot;
+  state.kills++;
+  if (state.stats) state.stats.combatsWon = (state.stats.combatsWon || 0) + 1;
+  log.push(`${enc.name} down! Looted ${money(loot)}.`);
+  // Beating a plug's crew at their HQ takes their city
+  if (enc.id.startsWith('dealer_')) {
+    const dealerId = enc.id.slice('dealer_'.length);
+    if (state.dealers[dealerId]) {
+      state.dealersKilled = (state.dealersKilled || 0) + 1;
+      log.push(claimTerritory(state, dealerId));
+    }
+  }
+  // Beating a lender's collectors buys time, not forgiveness
+  if (combat.lenderId) {
+    const lender = getLender(combat.lenderId);
+    if (state.loan && state.loan.lenderId === lender.id) state.loan.dueDay = Math.max(state.loan.dueDay, state.day + 3);
+    if (state.lenderHostility?.[lender.id]) state.lenderHostility[lender.id] = Math.max(1, state.lenderHostility[lender.id] - 1);
+    log.push(`${lender.name} will need a few days to find more people.`);
+  }
+  combat.log.push(...log);
+  logFeed(state, `Beat ${enc.name}.`, 'combat', 'good', [`+${shortMoney(loot)}`]);
+  state.combat = null;
+  return { result: 'win', log, encounter: enc };
+}
+
+function enemyTurn(state: GameState, log: string[], mult: number = 1, prefix = 'They hit you'): number {
+  const enc = state.combat!.encounter;
+  if (Math.random() >= enc.enemyAccuracy) { log.push(`${enc.name} missed.`); return 0; }
+  const raw = Math.max(1, Math.round((enc.enemyDamage + rand(-3, 3)) * mult));
+  const { dmg, absorbed } = absorbHit(state, raw);
+  if (absorbed > 0) log.push(`Armor absorbed ${absorbed}.`);
+  state.health = clamp(state.health - dmg, 0, state.maxHealth);
+  log.push(`${prefix} for ${dmg}. (HP ${state.health})`);
+  return dmg;
+}
+
+function checkCombatDeath(state: GameState, log: string[], reason: string): boolean {
+  if (state.health > 0) return false;
+  const combat = state.combat!;
+  combat.resolved = true;
+  combat.result = 'dead';
+  log.push('You are dead.');
+  state.gameOver = true;
+  state.gameOverReason = reason;
+  state.score = calculateScore(state);
+  if (state.stats) state.stats.combatsLost = (state.stats.combatsLost || 0) + 1;
+  logFeed(state, reason, 'combat', 'bad');
+  return true;
+}
+
 export function combatAction(state: GameState, action: string): CombatActionResult | null {
   if (!state.combat || state.combat.resolved) return null;
 
   const combat = state.combat;
   const enc = combat.encounter;
   const weapon = state.weapon;
-  const log = [];
+  const sec = getSecurity(state);
+  const log: string[] = [];
 
   switch (action) {
     case 'fight': {
       // Ammo check: if weapon uses ammo and out of ammo, fall back to fists
       const hasAmmo = !weapon.ammoCapacity || state.ammo > 0;
-      const effectiveWeapon = hasAmmo ? weapon : WEAPONS[0]; // fists fallback
-      if (weapon.ammoCapacity && state.ammo > 0) {
-        state.ammo--;
-      }
+      const effectiveWeapon = hasAmmo ? weapon : WEAPONS[0];
+      if (weapon.ammoCapacity && state.ammo > 0) state.ammo--;
 
-      // Player attacks
-      if (Math.random() < effectiveWeapon.accuracy) {
-        const dmg = effectiveWeapon.damage + rand(-5, 5);
+      let dealt = 0;
+      const accuracy = Math.min(0.97, effectiveWeapon.accuracy + (combat.braced ? BRACED_BONUS : 0));
+      combat.braced = false;
+      if (Math.random() < accuracy) {
+        const dmg = Math.max(1, effectiveWeapon.damage + rand(-5, 5));
         combat.enemyHP -= dmg;
-        log.push(`You hit with ${effectiveWeapon.name} for ${dmg} damage!${!hasAmmo ? ' (out of ammo!)' : ''}`);
+        dealt += dmg;
+        log.push(`You hit with ${effectiveWeapon.name} for ${dmg}.${!hasAmmo ? ' (out of ammo!)' : ''}`);
       } else {
-        log.push(`You missed with ${effectiveWeapon.name}!${!hasAmmo ? ' (out of ammo!)' : ''}`);
+        log.push(`You missed with ${effectiveWeapon.name}.${!hasAmmo ? ' (out of ammo!)' : ''}`);
+      }
+      if (sec && combat.enemyHP > 0 && Math.random() < SECURITY_ACCURACY) {
+        const dmg = Math.round(sec.damage * (0.9 + Math.random() * 0.2));
+        combat.enemyHP -= dmg;
+        dealt += dmg;
+        log.push(`Your ${sec.name.toLowerCase()} hits for ${dmg}.`);
       }
 
-      // Check enemy dead
-      if (combat.enemyHP <= 0) {
-        combat.resolved = true;
-        combat.result = 'win';
-        const loot = rand(enc.lootCash.min, enc.lootCash.max);
-        state.cash += loot;
-        state.kills++;
-        if (state.stats) state.stats.combatsWon = (state.stats.combatsWon || 0) + 1;
-        log.push(`Enemy down! Looted $${loot.toLocaleString()}.`);
-        // Beating a plug's crew at their HQ takes their city
-        if (enc.id.startsWith('dealer_')) {
-          const dealerId = enc.id.slice('dealer_'.length);
-          if (state.dealers[dealerId]) {
-            state.dealersKilled = (state.dealersKilled || 0) + 1;
-            log.push(claimTerritory(state, dealerId));
-          }
-        }
-        combat.log.push(...log);
-        const encounter = combat.encounter;
-        state.combat = null;
-        return { result: 'win', log, encounter };
-      }
+      if (combat.enemyHP <= 0) return { ...endCombatWin(state, log), dealt };
 
-      // Enemy attacks
-      if (Math.random() < enc.enemyAccuracy) {
-        let dmg = enc.enemyDamage + rand(-3, 3);
-        // Armor absorbs first
-        if (state.armor > 0) {
-          const absorbed = Math.min(dmg, state.armor);
-          state.armor -= absorbed;
-          dmg -= absorbed;
-          if (absorbed > 0) log.push(`Armor absorbed ${absorbed} damage.`);
-        }
-        state.health = clamp(state.health - dmg, 0, state.maxHealth);
-        log.push(`Enemy hits you for ${dmg} damage! (HP: ${state.health})`);
-      } else {
-        log.push('Enemy missed!');
-      }
-
-      if (state.health <= 0) {
-        combat.resolved = true;
-        combat.result = 'dead';
-        log.push('You are dead.');
-        state.gameOver = true;
-        state.gameOverReason = `Killed by ${enc.name}.`;
-        state.score = calculateScore(state);
-      }
-
+      const taken = enemyTurn(state, log);
+      checkCombatDeath(state, log, `Killed by ${enc.name}.`);
       combat.log.push(...log);
-      return { result: 'continue', log };
+      return { result: 'continue', log, dealt, taken };
+    }
+
+    case 'cover': {
+      // Duck and let your people work: most of the next hit misses you, next shot is steadier
+      combat.braced = true;
+      let dealt = 0;
+      log.push('You take cover.');
+      if (sec && Math.random() < SECURITY_ACCURACY) {
+        const dmg = Math.round(sec.damage * (0.9 + Math.random() * 0.2));
+        combat.enemyHP -= dmg;
+        dealt += dmg;
+        log.push(`Your ${sec.name.toLowerCase()} hits for ${dmg}.`);
+        if (combat.enemyHP <= 0) return { ...endCombatWin(state, log), dealt };
+      }
+      const taken = enemyTurn(state, log, COVER_DAMAGE, 'Rounds chew the wall; one grazes you');
+      checkCombatDeath(state, log, `Killed by ${enc.name}.`);
+      combat.log.push(...log);
+      return { result: 'continue', log, dealt, taken };
     }
 
     case 'run': {
       if (Math.random() < getFleeChance(state)) {
         combat.resolved = true;
         combat.result = 'fled';
-        log.push("You got away!");
+        log.push('You got away!');
         if (state.stats) state.stats.combatsFled = (state.stats.combatsFled || 0) + 1;
         combat.log.push(...log);
+        logFeed(state, `Escaped ${enc.name}.`, 'combat', 'info');
         state.combat = null;
         return { result: 'fled', log };
-      } else {
-        combat.fleeAttempts = (combat.fleeAttempts || 0) + 1;
-        log.push("Couldn't escape!");
-        // Enemy gets a free hit
-        if (Math.random() < enc.enemyAccuracy) {
-          let dmg = enc.enemyDamage + rand(-3, 3);
-          if (state.armor > 0) {
-            const absorbed = Math.min(dmg, state.armor);
-            state.armor -= absorbed;
-            dmg -= absorbed;
-          }
-          state.health = clamp(state.health - dmg, 0, state.maxHealth);
-          log.push(`Enemy hits you for ${dmg} while fleeing! (HP: ${state.health})`);
-        }
-        if (state.health <= 0) {
-          combat.resolved = true;
-          combat.result = 'dead';
-          state.gameOver = true;
-          state.gameOverReason = `Killed trying to run from ${enc.name}.`;
-          state.score = calculateScore(state);
-        }
-        combat.log.push(...log);
-        return { result: 'continue', log };
       }
+      combat.fleeAttempts = (combat.fleeAttempts || 0) + 1;
+      log.push("Couldn't escape!");
+      const taken = enemyTurn(state, log, 1, 'They hit you as you run');
+      checkCombatDeath(state, log, `Killed trying to run from ${enc.name}.`);
+      combat.log.push(...log);
+      return { result: 'continue', log, taken };
     }
 
     case 'bribe': {
@@ -1942,8 +2250,7 @@ export function combatAction(state: GameState, action: string): CombatActionResu
         combat.log.push(...log);
         return { result: 'continue', log };
       }
-      let cost = Math.round(state.cash * enc.bribeCost);
-      if (state.hasBribeKit) cost = Math.round(cost * 0.5);
+      const cost = getBribeCost(state, enc);
       if (cost > state.cash) {
         log.push("You don't have enough cash to bribe!");
         combat.log.push(...log);
@@ -1952,8 +2259,9 @@ export function combatAction(state: GameState, action: string): CombatActionResu
       state.cash -= cost;
       combat.resolved = true;
       combat.result = 'bribed';
-      log.push(`Paid $${cost.toLocaleString()} bribe. They let you go.`);
+      log.push(`Paid $${cost.toLocaleString()}. They let you go.`);
       combat.log.push(...log);
+      logFeed(state, `Bribed ${enc.name}.`, 'combat', 'warn', [`-${shortMoney(cost)}`]);
       state.combat = null;
       return { result: 'bribed', log };
     }
@@ -1975,6 +2283,7 @@ export function combatAction(state: GameState, action: string): CombatActionResu
         ? `You put your hands up. They seized ${lostUnits} units and fined you ${money(cashLost)}. Released with a warning. -15 heat.`
         : `You hand over ${lostUnits} units and ${money(cashLost)}. They let you walk.`);
       combat.log.push(...log);
+      logFeed(state, `Gave up to ${enc.name}.`, 'combat', 'bad', [`-${shortMoney(cashLost)}`, `-${lostUnits} units`]);
       state.combat = null;
       return { result: 'surrendered', log };
     }
@@ -2044,35 +2353,8 @@ function processEvents(state: GameState): GameEvent[] {
     }
   }
 
-  // Loan shark — respects grace period after payments. Thresholds scale with
-  // what you borrowed. Enforcers would rather have your cash than your corpse:
-  // they shake you down first and only beat you when you can't cover it.
-  const { warning, violence } = getLoanSharkThresholds(state);
-  if (state.loanGraceDays > 0) {
-    state.loanGraceDays--;
-  } else if (state.debt > violence) {
-    const owed = state.debt;
-    const seized = Math.min(owed, Math.floor(state.cash * 0.6));
-    state.cash -= seized;
-    state.debt -= seized;
-    const details: string[] = [];
-    if (seized > 0) details.push(`They took ${money(seized)} toward your debt.`);
-    if (state.debt <= 0) {
-      state.loansRepaid = (state.loansRepaid || 0) + 1;
-      state.currentInterestRate = null;
-      details.push('Debt cleared.');
-    } else if (seized < owed * 0.25) {
-      const damage = rand(10, 25);
-      hurt(state, damage, "The loan shark's enforcers beat you to death.");
-      details.push(`-${damage} HP. Still owe ${money(state.debt)}.`);
-    } else {
-      details.push(`Still owe ${money(state.debt)}.`);
-    }
-    state.loanGraceDays = 2;
-    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.violent, details });
-  } else if (state.debt > warning) {
-    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.warning, details: [`You owe ${money(state.debt)}. Enforcers come at ${money(violence)}.`] });
-  }
+  // Lenders: reminders, collections, and hunts when you stiff them
+  triggered.push(...processLoan(state));
 
   // Random events (one per day max)
   let hadRandomEvent = false;
@@ -2089,30 +2371,14 @@ function processEvents(state: GameState): GameEvent[] {
     }
   }
 
-  // Interactive events (one per day max, only if no random event fired)
-  if (!hadRandomEvent) {
-    for (const ie of INTERACTIVE_EVENTS) {
-      if (ie.minHeat && state.heat < ie.minHeat) continue;
-      if (Math.random() < ie.probability) {
-        triggered.push({
-          type: 'interactive',
-          title: ie.title,
-          message: ie.message,
-          choices: ie.choices.map(c => ({ label: c.label, effect: c.effect })),
-        });
-        hadRandomEvent = true;
-        break;
-      }
-    }
-  }
+  // Story beats from the director (scenes with choices, follow-ups, fights)
+  const beats = runDirector(state);
+  triggered.push(...beats);
 
   // Turf war — rivals test your territories (bigger operations, more targets)
-  if (!hadRandomEvent) {
+  if (beats.length === 0) {
     const turf = checkTurfWar(state);
-    if (turf) {
-      triggered.push(turf);
-      hadRandomEvent = true;
-    }
+    if (turf) triggered.push(turf);
   }
 
   // Wealth events ("Mo Money Mo Problems") — one per day max, after random events.
@@ -2233,7 +2499,6 @@ function applyGovernmentStrike(state: GameState, strike: GovernmentStrikeEvent, 
     });
   }
 
-  state.eventsLog.push({ day: state.day, event: strike.title, cashLost, healthLost: strike.healthLoss } as any);
   return seizedProperty ? { seizedProperty } : {};
 }
 
@@ -2346,7 +2611,6 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
       return null;
   }
 
-  state.eventsLog.push({ day: state.day, event: result.title });
   return result;
 }
 
@@ -2436,7 +2700,6 @@ export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?
       return null;
   }
 
-  state.eventsLog.push({ day: state.day, event: result.title });
   return result;
 }
 
@@ -2784,6 +3047,473 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
   }
 }
 
+// ============================================
+// Director: decides when the world pushes back
+// ============================================
+export function paceOf(state: GameState) {
+  return PACE_CONFIG[state.pace || 'street'] || PACE_CONFIG.street;
+}
+
+function ensureDirector(state: GameState): DirectorState {
+  if (!state.director) state.director = newDirector();
+  return state.director;
+}
+
+/** Wealth tier for scaling story fights: 0 under $100K … 4 above $100M */
+function threatTier(nw: number): number {
+  return nw < 100_000 ? 0 : nw < 1_000_000 ? 1 : nw < 10_000_000 ? 2 : nw < 100_000_000 ? 3 : 4;
+}
+
+/** Round to two significant figures so amounts read like real offers */
+function roundNice(n: number): number {
+  if (n < 100) return Math.round(n);
+  const mag = Math.pow(10, Math.floor(Math.log10(n)) - 1);
+  return Math.round(n / mag) * mag;
+}
+
+/** Take units out of stock and the cost basis together */
+function dropUnits(state: GameState, drugId: string, qty: number): void {
+  const held = state.inventory[drugId] || 0;
+  const q = Math.min(held, qty);
+  if (q <= 0) return;
+  const basis = state.costBasis[drugId];
+  if (basis && basis.totalQty > 0) {
+    basis.totalCost -= (basis.totalCost / basis.totalQty) * q;
+    basis.totalQty -= q;
+    if (basis.totalQty <= 0) delete state.costBasis[drugId];
+  }
+  removeStock(state, drugId, q);
+}
+
+/** Informant tip: best price for something you hold in another city (stored for 3 days) */
+function informantTip(state: GameState): string | null {
+  const heldDrugs = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
+  const candidates = heldDrugs.length ? heldDrugs : DRUGS.map(d => d.id);
+  let best: { profit: number; drug: string; city: string; price: number } | null = null;
+  for (const loc of LOCATIONS.filter(l => l.id !== state.location.id)) {
+    const locPrices = peekPrices(state, loc);
+    for (const drugId of candidates) {
+      const profit = locPrices[drugId] - (state.prices[drugId] || 0);
+      if (profit > 0 && (!best || profit > best.profit)) {
+        best = { profit, drug: getDrugName(drugId), city: loc.name, price: locPrices[drugId] };
+        state.priceTips[loc.id] = { prices: locPrices, day: state.day };
+      }
+    }
+  }
+  return best ? `${best.drug} is going for ${money(best.price)} in ${best.city} — ${money(best.profit)} over here. Good for 3 days.` : null;
+}
+
+function makeKit(state: GameState): StoryKit {
+  const nw = getNetWorth(state);
+  const director = ensureDirector(state);
+  const spawned: GameEvent[] = [];
+  const startFight = (enc: EncounterType, opener: string, lenderId?: string) => {
+    startCombat(state, enc, opener);
+    if (lenderId && state.combat) state.combat.lenderId = lenderId;
+    spawned.push({ type: 'combat', kind: 'combat', title: `${enc.emoji} ${enc.name}`, message: opener, encounter: enc });
+  };
+  const kit: StoryKit = {
+    nw,
+    city: state.location,
+    security: state.security || 0,
+    money: shortMoney,
+    rand,
+    chance: (p) => Math.random() < p,
+    pick,
+    // Early on (under $25K) amounts shrink too, down to ~35% for someone broke
+    stake: (base) => roundNice(base * Math.pow(Math.max(5_000, nw) / 25_000, 0.65)),
+    cashPct: (p, min = 0) => Math.round(Math.max(min, state.cash * p)),
+    gain: (n) => { state.cash += Math.round(n); state.highestCash = Math.max(state.highestCash, state.cash); },
+    pay: (n) => { if (state.cash < n) return false; state.cash -= Math.round(n); return true; },
+    lose: (n) => { const t = Math.min(state.cash, Math.round(n)); state.cash -= t; return t; },
+    bank: (n) => { state.bank += Math.round(n); },
+    heat: (n) => { state.heat = clamp(state.heat + n, 0, 100); },
+    hurt: (n, cause) => hurt(state, n, cause),
+    heal: (n) => { state.health = clamp(state.health + n, 0, state.maxHealth); },
+    give: (drugId, qty, purity = 60) => {
+      const q = Math.max(0, Math.min(qty, getInventorySpace(state)));
+      if (q > 0) addStock(state, drugId, q, purity);
+      return q;
+    },
+    take: (p) => {
+      let lost = 0;
+      for (const id of Object.keys(state.inventory)) {
+        const q = p >= 1 ? state.inventory[id] : Math.max(1, Math.ceil(state.inventory[id] * p));
+        lost += Math.min(q, state.inventory[id]);
+        dropUnits(state, id, q);
+      }
+      return lost;
+    },
+    sell: (drugId, qty, mult) => {
+      const q = Math.min(qty, state.inventory[drugId] || 0);
+      if (q <= 0) return 0;
+      const unit = state.prices[drugId] || getDrugById(drugId)?.minPrice || 0;
+      const revenue = Math.round(unit * q * mult * purityMultiplier(getStockPurity(state, drugId)));
+      dropUnits(state, drugId, q);
+      state.cash += revenue;
+      if (state.stats) { state.stats.totalRevenue += revenue; state.stats.drugsSold += q; }
+      state.highestCash = Math.max(state.highestCash, state.cash);
+      return revenue;
+    },
+    held: () => Object.keys(state.inventory).filter(id => state.inventory[id] > 0),
+    drugName: getDrugName,
+    price: (id) => state.prices[id] || getDrugById(id)?.minPrice || 0,
+    allies: () => NPC_DEALERS.filter(d => state.dealers[d.id]?.status === 'allied'),
+    enemies: () => NPC_DEALERS.filter(d => state.dealers[d.id]?.status === 'hostile'),
+    trust: (id, n) => addTrust(state, id, n),
+    setDealer: (id, status) => {
+      const rel = state.dealers[id];
+      if (!rel || rel.status === 'defeated') return;
+      rel.status = status;
+      if (status !== 'allied') { rel.trust = 0; state.consignments = state.consignments.filter(c => c.dealerId !== id); }
+    },
+    crew: () => state.teammates.filter(t => t.status === 'idle' || t.status === 'working'),
+    dropCrew: (id) => { state.teammates = state.teammates.filter(t => t.id !== id); },
+    fight: (foe: Foe, opener: string) => {
+      const t = foe.scale === false ? 0 : threatTier(nw);
+      const [l0, l1] = foe.loot || [200, 2000];
+      const lootScale = foe.scale === false ? 1 : Math.pow(Math.max(25_000, nw) / 25_000, 0.6);
+      const enc: EncounterType = {
+        id: `story_${foe.name.toLowerCase().replace(/[^a-z]+/g, '_')}`,
+        name: foe.name,
+        emoji: foe.emoji,
+        enemyHP: Math.round(foe.hp * (1 + 0.6 * t)),
+        enemyDamage: Math.round(foe.damage * (1 + 0.3 * t)),
+        enemyAccuracy: foe.accuracy,
+        lootCash: { min: Math.round(l0 * lootScale), max: Math.round(l1 * lootScale) },
+        fleeChance: foe.flee ?? 0.5,
+        bribeCost: foe.bribe ?? 0,
+        description: foe.description || opener,
+      };
+      startFight(enc, opener);
+    },
+    encounter: (id) => ENCOUNTER_TYPES.find(e => e.id === id),
+    fightEncounter: (enc, opener) => startFight(enc, opener),
+    later: (id, inDays, data) => { director.scheduled.push({ id, day: state.day + Math.max(1, inDays), data }); },
+    flag: (key, value) => { if (value !== undefined) director.flags[key] = value; return director.flags[key]; },
+    territories: () => Object.keys(state.territories || {}),
+    loseTurf: (locId) => loseTerritoryLevel(state, locId),
+    cityName: (locId) => LOCATIONS.find(l => l.id === locId)?.name || locId,
+    tip: () => informantTip(state),
+    setSecurity: (level) => { state.security = Math.max(state.security || 0, Math.min(SECURITY_TIERS.length, level)); },
+    nextWeapon: () => WEAPONS.find(w => w.price > state.weapon.price && w.id !== 'fists') || null,
+    giveWeapon: (w) => { state.weapon = w; if (w.ammoCapacity) state.ammo = w.ammoCapacity; },
+    spawned,
+  };
+  // Lender fights need their id attached; expose through a hidden helper
+  (kit as any)._lenderFight = (enc: EncounterType, opener: string, lenderId: string) => startFight(enc, opener, lenderId);
+  return kit;
+}
+
+const KIND_LABEL: Record<FeedKind, string> = {
+  trade: 'Trade', travel: 'Travel', street: 'Street', combat: 'Danger', plug: 'Plugs', crew: 'Crew', money: 'Money',
+  lender: 'Lender', heat: 'Heat', territory: 'Turf', cook: 'Lab', milestone: 'Milestone', market: 'Market', news: 'News',
+};
+
+function storyEvent(state: GameState, st: Storylet, data: Record<string, any>, kit: StoryKit): GameEvent {
+  const title = typeof st.title === 'function' ? st.title(state, kit, data) : st.title;
+  const choices = st.choices(state, kit, data);
+  return {
+    type: 'story',
+    kind: st.kind,
+    icon: st.icon,
+    kicker: `${KIND_LABEL[st.kind]} · ${state.location.name}`,
+    title,
+    message: st.text(state, kit, data),
+    choices: choices.map((c, i) => ({ label: c.label, effect: 'story', params: { i }, hint: c.hint, tone: c.tone, disabled: c.disabled })),
+    storyId: st.id,
+    storyData: data,
+    defaultChoice: st.safe ?? choices.length - 1,
+  };
+}
+
+function storyWeight(st: Storylet, state: GameState, kit: StoryKit): number {
+  return typeof st.weight === 'function' ? st.weight(state, kit) : (st.weight ?? 1);
+}
+
+/** Build an event for a storylet if its requirements hold (and setup doesn't bail) */
+export function fireStorylet(state: GameState, id: string, data?: Record<string, any>): GameEvent | null {
+  const st = getStorylet(id);
+  if (!st) return null;
+  const kit = makeKit(state);
+  if (st.when && !st.followUp && !st.when(state, kit)) return null;
+  const dealt = st.setup ? st.setup(state, kit) : {};
+  if (dealt === null) return null;
+  const director = ensureDirector(state);
+  director.lastFired[st.id] = state.day;
+  if (st.once && !director.done.includes(st.id)) director.done.push(st.id);
+  return storyEvent(state, st, { ...(data || {}), ...dealt }, kit);
+}
+
+function pickStorylet(state: GameState): GameEvent | null {
+  const director = ensureDirector(state);
+  const kit = makeKit(state);
+  const eligible = STORYLETS.filter(st => {
+    if (st.followUp) return false;
+    if (st.once && director.done.includes(st.id)) return false;
+    const last = director.lastFired[st.id];
+    if (last != null && state.day - last < (st.cooldown ?? 8)) return false;
+    try { return !st.when || st.when(state, kit); } catch { return false; }
+  });
+  // Try a few draws in case a setup bails (e.g. nothing to sell)
+  for (let attempt = 0; attempt < 4 && eligible.length > 0; attempt++) {
+    const total = eligible.reduce((sum, st) => sum + storyWeight(st, state, kit), 0);
+    let roll = Math.random() * total;
+    const idx = Math.max(0, eligible.findIndex(st => (roll -= storyWeight(st, state, kit)) < 0));
+    const ev = fireStorylet(state, eligible[idx].id);
+    if (ev) return ev;
+    eligible.splice(idx, 1);
+  }
+  return null;
+}
+
+/** Overnight beats: anything scheduled for today, then maybe a new scene */
+function runDirector(state: GameState): GameEvent[] {
+  const director = ensureDirector(state);
+  const out: GameEvent[] = [];
+  const due = director.scheduled.filter(b => b.day <= state.day);
+  director.scheduled = director.scheduled.filter(b => b.day > state.day);
+  for (const beat of due.slice(0, 2)) {
+    const ev = fireStorylet(state, beat.id, beat.data);
+    if (ev) out.push(ev);
+  }
+  for (const beat of due.slice(2)) director.scheduled.push({ ...beat, day: state.day + 1 });
+
+  const pace = paceOf(state);
+  // Quiet days build pressure: 45% after a beat, then 65%, 85%…
+  const chance = Math.min(0.95, (0.45 + 0.2 * director.quietDays) * pace.beats);
+  if (out.length === 0 && Math.random() < chance) {
+    const ev = pickStorylet(state);
+    if (ev) out.push(ev);
+  }
+  // Warzone sometimes stacks two scenes in a night
+  if (pace.beats > 1 && out.length === 1 && Math.random() < (pace.beats - 1) * 0.4) {
+    const ev = pickStorylet(state);
+    if (ev) out.push(ev);
+  }
+  if (out.length > 0) { director.quietDays = 0; director.beats += out.length; }
+  else director.quietDays++;
+  return out;
+}
+
+// ============================================
+// Lenders: reminders, collections, hunts
+// ============================================
+function lenderEnforcer(state: GameState, lender: Lender, toughness: number): EncounterType {
+  const e = lender.enforcer;
+  const debtScale = Math.min(3, 1 + Math.log10(Math.max(1, state.debt / Math.max(1, lender.maxLoan / 100))) * 0.25);
+  return {
+    id: `lender_${lender.id}`,
+    name: e.name,
+    emoji: e.emoji,
+    enemyHP: Math.round(e.hp * toughness * Math.max(1, debtScale)),
+    enemyDamage: Math.round(e.damage * toughness),
+    enemyAccuracy: e.accuracy,
+    lootCash: { min: Math.round(lender.maxLoan * 0.0005), max: Math.round(lender.maxLoan * 0.002) },
+    fleeChance: 0.35,
+    bribeCost: 0,
+    description: lender.collectors,
+  };
+}
+
+/** Side damage when a big lender comes after you — each one hurts in their own way */
+function lenderPunishment(state: GameState, lender: Lender): string | null {
+  switch (lender.id) {
+    case 'kessler': { const lost = makeKit(state).take(0.3); return lost > 0 ? `They burned ${lost} units of your stash.` : null; }
+    case 'meridian': { const frozen = Math.round(state.bank * 0.15); state.bank -= frozen; state.heat = clamp(state.heat + 10, 0, 100); return `${shortMoney(frozen)} of your bank balance frozen. Your files leaked: +10 heat.`; }
+    case 'general': { state.heat = clamp(state.heat + 20, 0, 100); return 'An Interpol red notice: +20 heat.'; }
+    case 'widow': {
+      const owned = Object.keys(state.territories || {});
+      if (owned.length > 0) return loseTerritoryLevel(state, pick(owned));
+      const crew = state.teammates.find(t => t.status === 'working' || t.status === 'idle');
+      if (crew) { state.teammates = state.teammates.filter(t => t !== crew); return `${crew.name} was found in the trunk of a car.`; }
+      return null;
+    }
+    default: return null;
+  }
+}
+
+function processLoan(state: GameState): GameEvent[] {
+  const events: GameEvent[] = [];
+  const pace = paceOf(state);
+
+  // Lenders you stiffed keep coming while the debt stands
+  if (state.debt > 0 && state.loan && isLenderHostile(state, state.loan.lenderId)) {
+    const lender = getLender(state.loan.lenderId);
+    if (!state.combat && Math.random() < 0.3 * pace.fights) {
+      const enc = lenderEnforcer(state, lender, 1.3);
+      startCombat(state, enc, lender.messages.hunt);
+      (state.combat as GameState['combat'])!.lenderId = lender.id;
+      const hurtMsg = lenderPunishment(state, lender);
+      events.push({ type: 'combat', kind: 'lender', title: `${lender.emoji} HUNTED — ${lender.name.toUpperCase()}`, message: lender.messages.hunt + (hurtMsg ? ` ${hurtMsg}` : ''), encounter: enc });
+      if (hurtMsg) logFeed(state, `${lender.name}: ${hurtMsg}`, 'lender', 'bad');
+    }
+    return events;
+  }
+  if (state.debt <= 0 || !state.loan) return events;
+  if (state.loanGraceDays > 0) { state.loanGraceDays--; return events; }
+
+  const lender = getLender(state.loan.lenderId);
+  const daysLeft = state.loan.dueDay - state.day;
+  if (daysLeft === 2) {
+    events.push({ type: 'lender', kind: 'lender', title: `${lender.emoji} ${lender.name.toUpperCase()}`, message: lender.messages.due, details: [`You owe ${shortMoney(state.debt)}. Due day ${state.loan.dueDay}.`] });
+    return events;
+  }
+  if (daysLeft >= 0) return events;
+
+  // Overdue: collectors every other day; three strikes and they stop asking
+  const overdue = -daysLeft;
+  if (overdue % 2 !== 1) return events;
+  state.loan.strikes++;
+  if (state.loan.strikes >= 3) {
+    if (!state.lenderHostility) state.lenderHostility = {};
+    state.lenderHostility[lender.id] = 1;
+    const hurtMsg = lenderPunishment(state, lender);
+    events.push({ type: 'lender', kind: 'lender', title: `${lender.emoji} YOU'RE A WRITE-OFF`, message: lender.messages.hunt, details: [`Owe ${shortMoney(state.debt)}. They'll hunt you until it's paid.`, ...(hurtMsg ? [hurtMsg] : [])] });
+    return events;
+  }
+  const canPay = state.cash >= state.debt;
+  const fee = Math.round(state.debt * 0.1);
+  events.push({
+    type: 'lender_collect',
+    kind: 'lender',
+    icon: lender.emoji,
+    kicker: `${lender.title} · strike ${state.loan.strikes} of 3`,
+    title: `${lender.emoji} ${lender.name} — Collection`,
+    message: `${lender.messages.late} You owe ${shortMoney(state.debt)}, ${overdue} day${overdue > 1 ? 's' : ''} late.`,
+    choices: [
+      { label: `Pay in full (${shortMoney(state.debt)})`, effect: 'lender_pay', tone: 'safe', disabled: !canPay },
+      { label: 'Let them take what you have', effect: 'lender_shakedown', hint: 'They grab cash; short and you get hurt', tone: 'risky' },
+      { label: `Beg for time (+${shortMoney(fee)})`, effect: 'lender_extend', hint: `Due day ${state.loan.dueDay + Math.ceil(lender.termDays / 2)}`, tone: 'neutral', disabled: state.loan.extensions >= 2 },
+      { label: 'Fight the collectors', effect: 'lender_fight', hint: 'Win and they back off for now', tone: 'bold' },
+    ],
+    defaultChoice: 1,
+  });
+  return events;
+}
+
+function resolveLenderChoice(state: GameState, effect: string): { message: string; tone?: FeedTone; events?: GameEvent[] } {
+  const lender = getLender(state.loan?.lenderId);
+  switch (effect) {
+    case 'lender_pay': {
+      if (state.cash < state.debt) return { message: "You don't have it all. They notice.", tone: 'bad' };
+      state.cash -= state.debt;
+      clearLoan(state, lender);
+      return { message: lender.messages.paid, tone: 'good' };
+    }
+    case 'lender_extend': {
+      const r = extendLoan(state);
+      return { message: r.message, tone: r.success ? 'warn' : 'bad' };
+    }
+    case 'lender_fight': {
+      const kit = makeKit(state);
+      const enc = lenderEnforcer(state, lender, 1 + (state.loan?.strikes || 0) * 0.15);
+      (kit as any)._lenderFight(enc, `${lender.name}'s people came to collect. You came to fight.`, lender.id);
+      return { message: 'You tell them to come and get it.', tone: 'warn', events: kit.spawned };
+    }
+    case 'lender_shakedown':
+    default: {
+      const owed = state.debt;
+      const seized = Math.min(owed, Math.floor(state.cash * 0.6));
+      state.cash -= seized;
+      state.debt -= seized;
+      const parts: string[] = [];
+      if (seized > 0) parts.push(`They took ${shortMoney(seized)}.`);
+      if (state.debt <= 0) { clearLoan(state, lender); parts.push('Debt cleared.'); return { message: parts.join(' '), tone: 'warn' }; }
+      if (seized < owed * 0.25) {
+        const damage = rand(10, 25) + (state.loan?.strikes || 0) * 5;
+        // Dead men don't pay: the neighborhood shark stops at broken bones
+        if (lender.id === 'vinnie') state.health = Math.max(5, state.health - damage);
+        else hurt(state, damage, `${lender.name}'s collectors beat you to death.`);
+        parts.push(`It wasn't enough. -${damage} HP.`);
+        const extra = lenderPunishment(state, lender);
+        if (extra) parts.push(extra);
+      }
+      parts.push(`Still owe ${shortMoney(state.debt)}.`);
+      state.loanGraceDays = 1;
+      return { message: parts.join(' '), tone: 'bad' };
+    }
+  }
+}
+
+// ============================================
+// Resolving a decision (any event with choices)
+// ============================================
+function snapshot(state: GameState) {
+  return { cash: state.cash, bank: state.bank, debt: state.debt, heat: state.heat, health: state.health, units: getInventoryCount(state) };
+}
+
+function diffChips(a: ReturnType<typeof snapshot>, b: ReturnType<typeof snapshot>): string[] {
+  const chips: string[] = [];
+  const dc = b.cash - a.cash; if (dc) chips.push(`${dc > 0 ? '+' : ''}${shortMoney(dc)}`);
+  const db = b.bank - a.bank; if (db) chips.push(`bank ${db > 0 ? '+' : ''}${shortMoney(db)}`);
+  const dd = b.debt - a.debt; if (dd) chips.push(`debt ${dd > 0 ? '+' : ''}${shortMoney(dd)}`);
+  const dh = b.heat - a.heat; if (dh) chips.push(`${dh > 0 ? '+' : ''}${dh} heat`);
+  const dhp = b.health - a.health; if (dhp) chips.push(`${dhp > 0 ? '+' : ''}${dhp} HP`);
+  const du = b.units - a.units; if (du) chips.push(`${du > 0 ? '+' : ''}${du} units`);
+  return chips;
+}
+
+function inferTone(chips: string[], fallback: FeedTone): FeedTone {
+  const bad = chips.some(c => /^-\$|HP$/.test(c) && c.startsWith('-')) || chips.some(c => /^\+\d+ heat/.test(c));
+  const goodish = chips.some(c => c.startsWith('+$') || c.startsWith('bank +'));
+  if (fallback !== 'info') return fallback;
+  return bad && !goodish ? 'bad' : goodish && !bad ? 'good' : 'info';
+}
+
+/**
+ * Apply the player's pick on any decision event (story scenes, lender
+ * collections, turf wars, legacy city events). Returns what to show on the
+ * outcome card, and logs it to the feed.
+ */
+export function resolveEventChoice(state: GameState, event: GameEvent, index: number): ChoiceOutcome {
+  const choice = event.choices?.[index];
+  if (!choice) return { message: 'Nothing happened.', tone: 'info' };
+  const before = snapshot(state);
+  let message = '';
+  let tone: FeedTone = 'info';
+  let events: GameEvent[] | undefined;
+
+  if (event.storyId) {
+    const st = getStorylet(event.storyId);
+    const kit = makeKit(state);
+    const data = event.storyData || {};
+    const live = st?.choices(state, kit, data)[index];
+    if (!st || !live) {
+      message = 'The moment passed.';
+    } else {
+      const r = live.run(state, kit);
+      if (typeof r === 'string') message = r; else { message = r.text; tone = r.tone || 'info'; }
+      if (kit.spawned.length) events = kit.spawned;
+    }
+  } else if (choice.effect.startsWith('lender_')) {
+    const r = resolveLenderChoice(state, choice.effect);
+    message = r.message; tone = r.tone || 'info'; events = r.events;
+  } else {
+    const r = applyEventChoice(state, choice.effect, choice.params);
+    message = r.message; events = r.events;
+  }
+
+  checkGameOver(state);
+  state.highestCash = Math.max(state.highestCash, state.cash);
+  const chips = diffChips(before, snapshot(state));
+  tone = inferTone(chips, tone);
+  const kind: FeedKind = event.kind || EVENT_KIND[event.type] || 'street';
+  logFeed(state, `${stripIcon(event.title)}: ${choice.label} — ${message}`, kind, tone, chips);
+  return { message, events, tone, chips };
+}
+
+/** The cautious option, used when the player skips a pile of events */
+export function skipEvent(state: GameState, event: GameEvent): ChoiceOutcome | null {
+  if (!event.choices || event.choices.length === 0) return null;
+  let idx = event.defaultChoice ?? event.choices.length - 1;
+  if (event.choices[idx]?.disabled) idx = event.choices.findIndex(c => !c.disabled);
+  if (idx < 0) return null;
+  const out = resolveEventChoice(state, event, idx);
+  // Skipping never starts a fight: if the safe pick spawned one, it stays queued for the UI
+  return out;
+}
+
 // ---- Scoring ----
 export function calculateScore(state: GameState): number {
   const netWorth = getNetWorth(state);
@@ -2912,6 +3642,18 @@ export function loadGame(): GameState | null {
     if (state.mode === 'endless') state.maxDays = Infinity;
     if (state.totalCooks == null) state.totalCooks = 0;
     if (!state.precursorPrices) state.precursorPrices = {};
+    // v0.7: director, lenders, security, pace
+    if (!state.pace) state.pace = 'street';
+    if (!state.director) state.director = newDirector();
+    if (state.debt > 0 && !state.loan) {
+      state.loan = { lenderId: 'vinnie', principal: state.loanPrincipal || state.debt, rate: state.currentInterestRate || LOAN_SHARK.interestRate, borrowedDay: state.day, dueDay: state.day + 5, strikes: 0, extensions: 0 };
+    }
+    if (state.debt <= 0) state.loan = null;
+    if (!state.lenderHostility) state.lenderHostility = {};
+    if (!state.lenderRep) state.lenderRep = {};
+    if (state.security == null) state.security = 0;
+    if (!state.pendingEvents) state.pendingEvents = [];
+    if (state.feedSeen == null) state.feedSeen = state.eventsLog.length;
     if (state.stats) {
       if (state.stats.totalCooks == null) state.stats.totalCooks = 0;
       if (state.stats.cookedDrugsProduced == null) state.stats.cookedDrugsProduced = 0;

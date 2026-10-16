@@ -299,6 +299,12 @@ export interface CombatState {
   result: string | null;
   /** Failed escape attempts this fight — each one makes the next more likely */
   fleeAttempts?: number;
+  /** Took cover last round: next shot is steadier */
+  braced?: boolean;
+  /** Lender id when this is a collection crew */
+  lenderId?: string;
+  /** What winning does beyond loot (e.g. clears a lender's hunt) */
+  onWin?: string;
 }
 
 export interface SessionHighLow {
@@ -377,12 +383,112 @@ export interface MarketMemory {
   history: Record<string, number[]>;
 }
 
+/** Feed categories — drive the icon, color and filter for each entry */
+export type FeedKind =
+  | 'trade' | 'travel' | 'street' | 'combat' | 'plug' | 'crew' | 'money'
+  | 'lender' | 'heat' | 'territory' | 'cook' | 'milestone' | 'market' | 'news';
+export type FeedTone = 'good' | 'bad' | 'warn' | 'info';
+
 export interface EventLogEntry {
   day: number;
   event: string;
+  kind?: FeedKind;
+  tone?: FeedTone;
+  /** City where it happened */
+  city?: string;
+  /** Short effect chips, e.g. "+$12K", "-10 HP" */
+  chips?: string[];
   cashLost?: number;
   healthLost?: number;
 }
+
+// ---- Lenders ----
+
+export interface Lender {
+  id: string;
+  name: string;
+  /** Short role line: "Neighborhood loan shark" */
+  title: string;
+  emoji: string;
+  /** Net worth needed before they'll take your call */
+  minNetWorth: number;
+  /** Most they'll lend, in dollars */
+  maxLoan: number;
+  /** Share of your net worth they'll lend */
+  netWorthRatio: number;
+  /** Daily interest */
+  rate: number;
+  /** Days until the loan is due */
+  termDays: number;
+  blurb: string;
+  /** How collection goes when you're late */
+  collectors: string;
+  /** Encounter their collectors use (built at runtime and scaled) */
+  enforcer: { name: string; emoji: string; hp: number; damage: number; accuracy: number };
+  messages: { due: string; late: string; hunt: string; paid: string };
+}
+
+export interface LoanState {
+  lenderId: string;
+  principal: number;
+  rate: number;
+  borrowedDay: number;
+  dueDay: number;
+  /** Times you've been collected on for this loan */
+  strikes: number;
+  /** Extensions bought on this loan */
+  extensions: number;
+}
+
+export interface SecurityTier {
+  level: number;
+  name: string;
+  emoji: string;
+  price: number;
+  /** Daily upkeep */
+  upkeep: number;
+  /** Extra damage your people deal each round */
+  damage: number;
+  /** Share of incoming damage they soak */
+  reduction: number;
+  description: string;
+}
+
+// ---- Story events (storylets) ----
+
+export type StoryTone = 'safe' | 'risky' | 'bold' | 'neutral';
+
+export interface StoryChoiceView {
+  label: string;
+  /** Odds, cost or consequence shown under the label */
+  hint?: string;
+  tone?: StoryTone;
+  disabled?: boolean;
+}
+
+/** One director "beat" waiting for later (court date, retaliation, payout) */
+export interface ScheduledBeat {
+  id: string;
+  day: number;
+  data?: Record<string, any>;
+}
+
+export interface DirectorState {
+  /** Days since the last beat that asked something of you */
+  quietDays: number;
+  /** Last day each storylet fired, for cooldowns */
+  lastFired: Record<string, number>;
+  /** Storylets that already ran (for once-only stories) */
+  done: string[];
+  /** Follow-ups queued by earlier choices */
+  scheduled: ScheduledBeat[];
+  /** Total beats so far */
+  beats: number;
+  /** Persistent story flags (reputation, grudges, favors) */
+  flags: Record<string, any>;
+}
+
+export type Pace = 'chill' | 'street' | 'warzone';
 
 export interface GameState {
   mode: 'classic' | 'endless';
@@ -449,6 +555,22 @@ export interface GameState {
   loanGraceDays: number;
   priceTips: Record<string, { prices: Record<string, number>; day: number }>;
 
+  // v0.7: director, lenders, security, feed
+  pace?: Pace;
+  director?: DirectorState;
+  /** The loan you're carrying (null when debt-free) */
+  loan?: LoanState | null;
+  /** Lenders you've stiffed — they send people until you pay */
+  lenderHostility?: Record<string, number>;
+  /** Lenders you've repaid on time (better terms next time) */
+  lenderRep?: Record<string, number>;
+  /** 0 = none; see SECURITY_TIERS */
+  security?: number;
+  /** Events waiting for a decision when the game was saved */
+  pendingEvents?: GameEvent[];
+  /** How many feed entries you've seen */
+  feedSeen?: number;
+
   // Manufacturing / Cooking (added by cook lab feature — optional until fully implemented)
   cookJobs?: CookJob[];
   precursorInventory?: Record<string, number>;
@@ -478,12 +600,18 @@ export interface CombatActionResult {
   result: 'win' | 'fled' | 'bribed' | 'surrendered' | 'continue';
   log: string[];
   encounter?: EncounterType;
+  /** Damage dealt/taken this round, for hit animations */
+  dealt?: number;
+  taken?: number;
 }
 
 export interface EventChoice {
   label: string;
   effect: string;
   params?: Record<string, any>;
+  hint?: string;
+  tone?: StoryTone;
+  disabled?: boolean;
 }
 
 export interface GameEvent {
@@ -493,6 +621,23 @@ export interface GameEvent {
   details?: string[];
   encounter?: EncounterType;
   choices?: EventChoice[];
+  /** Feed category and small label above the title ("STREET · MIAMI") */
+  kind?: FeedKind;
+  kicker?: string;
+  icon?: string;
+  /** Storylet that produced it, and the numbers it was dealt */
+  storyId?: string;
+  storyData?: Record<string, any>;
+  /** Choice index used by "skip" (the cautious option) */
+  defaultChoice?: number;
+}
+
+/** What a decision did — shown on the outcome card and logged to the feed */
+export interface ChoiceOutcome {
+  message: string;
+  events?: GameEvent[];
+  tone?: FeedTone;
+  chips?: string[];
 }
 
 export interface InteractResult extends ActionResult {

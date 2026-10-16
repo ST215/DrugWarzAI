@@ -2,7 +2,7 @@
 // DRUG WARZ - Main Application
 // ============================================
 
-import type { GameState, GameEvent } from './types.ts';
+import type { GameState, GameEvent, Pace, CombatActionResult } from './types.ts';
 
 import {
   createGameState, buyDrug, sellDrug, travel, stayNight, payDebt, depositBank, withdrawBank,
@@ -11,7 +11,8 @@ import {
   interactDealer, payTribute, bulkDeal, borrowLoan, huntTeammate, requestConsignment, repayConsignment,
   applyEventChoice, buyPrecursor, startCook, upgradeLab,
   cutTies, makePeace, buyOutPlug, upgradeTerritory, retire, getBulkDiscount, getMaxFront, getBuyoutCost,
-  getFlightRisk, getLoanSharkThresholds,
+  getFlightRisk, getLoanDaysLeft, getCurrentLender, isLenderHostile,
+  resolveEventChoice, skipEvent, getLastNight, extendLoan, buySecurity, previewPlugFight, fireStorylet, logFeed, shortMoney,
 } from './game.ts';
 
 import { CITY_ITEMS, NPC_DEALERS, DRUGS, LOCATIONS, LOCATION_COORDS } from './data.ts';
@@ -21,18 +22,21 @@ import {
   renderInventory, renderTravel, renderShop, renderTeammates, renderDealers, renderFinance,
   renderCombat, renderAssignTeammateOverlay, renderEvent, renderGameOver,
   renderHighScores, renderHighScoresInline, renderHelp, renderTechStack, renderStats,
-  renderTradeSheet, moneyShort,
+  renderTradeSheet, moneyShort, renderOutcome, renderDigest, renderFeed, unreadCount,
 } from './ui.ts';
+import type { FeedFilter, EventViewOptions } from './ui.ts';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
   animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert, playCook,
   ParticleBackground, tickerFlash, animateTravelModal, animateCounter,
+  swapCard, swipeToDismiss, floatText, hitFighter, slideBar, combatStinger, openSheet, closeSheet, buzz,
+  animateTitle, playNotify, playHit, playTap, playWin, playLose,
 } from './animations.ts';
 
 declare global {
   interface Window {
-    __DRUGWARZ_DEBUG__?: { getState: () => GameState | null; setState: (s: GameState) => void };
+    __DRUGWARZ_DEBUG__?: { getState: () => GameState | null; setState: (s: GameState) => void; story: (id: string) => void };
   }
 }
 
@@ -60,6 +64,13 @@ let activeTab: string = 'market';
 let previousCash: number = 0;
 let eventQueue: GameEvent[] = [];
 let processingEvent: boolean = false;
+/** The decision card on screen (saved with the game so a reload can't dodge it) */
+let currentEvent: GameEvent | null = null;
+/** Position in tonight's batch, for the "2/5" counter */
+let batchSeen = 0;
+let batchTotal = 0;
+/** Feed entries already announced with a buzz */
+let lastFeedLen = 0;
 let currentScreen: string | null = null;
 /** Last tab+day we animated, so trades don't replay the entrance animation */
 let lastAnimated = '';
@@ -81,6 +92,9 @@ async function showScreen(name: string): Promise<void> {
   techContainer.style.display = (name === 'game') ? 'none' : '';
   document.body.classList.toggle('in-game', name === 'game');
   currentScreen = name;
+  document.body.classList.toggle('feed-docked', feedDocked());
+  if (name !== 'game' && feedOpen) closeFeed();
+  if (feedDocked() && state) { feedUnreadFrom = state.eventsLog.length; refreshFeed(); }
   window.scrollTo({ top: 0 });
   animateScreenIn(screens[name]);
 }
@@ -93,7 +107,16 @@ function goToTitle(): void {
     onNewGame: goToModeSelect,
     onContinue: () => {
       state = loadGame();
-      if (state) { previousCash = state.cash; activeTab = 'market'; showScreen('game'); renderGame(); }
+      if (state) {
+        previousCash = state.cash; activeTab = 'market';
+        lastFeedLen = state.eventsLog.length;
+        eventQueue = state.pendingEvents || [];
+        state.pendingEvents = [];
+        batchSeen = 0; batchTotal = eventQueue.length;
+        showScreen('game'); renderGame();
+        if (state.combat) showCombat();
+        else if (eventQueue.length) processEventQueue();
+      }
     },
     onHighScores: goToHighScores,
     onHelp: () => {
@@ -102,17 +125,21 @@ function goToTitle(): void {
     },
   });
   showScreen('title');
+  animateTitle(screens.title);
 }
 
 function goToModeSelect(): void {
   renderModeScreen(screens.mode, {
-    onSelectMode: (mode) => {
-      state = createGameState(mode);
+    onSelectMode: (mode, pace: Pace) => {
+      state = createGameState(mode, pace);
       previousCash = state.cash;
       activeTab = 'market';
+      eventQueue = []; currentEvent = null; lastFeedLen = 0;
+      logFeed(state, `Day 1 in ${state.location.name}. You owe Vinnie ${shortMoney(state.debt)}, due day ${state.loan?.dueDay}.`, 'lender', 'warn');
+      state.feedSeen = 0;
       showScreen('game');
       renderGame();
-      showToast(toastContainer, `${mode === 'classic' ? 'Classic' : 'Endless'} mode. Good luck.`, 'info');
+      showToast(toastContainer, `${mode === 'classic' ? 'Classic' : 'Endless'} · ${pace[0].toUpperCase()}${pace.slice(1)}. Good luck.`, 'info');
     },
     onBack: goToTitle,
   });
@@ -144,6 +171,7 @@ function goToGameOver(): void {
 // ---- Game Rendering ----
 function renderGame(): void {
   if (!state) return;
+  if (feedOpen || feedDocked()) state.feedSeen = state.eventsLog.length;
   renderHUD(hud, state);
   // Animate cash counter if changed
   if (state.cash !== previousCash) {
@@ -151,10 +179,82 @@ function renderGame(): void {
     if (cashEl) animateCounter(cashEl, previousCash, state.cash, 600, moneyShort);
     previousCash = state.cash;
   }
+  // New feed entries buzz the phone (only for news you didn't just cause by trading)
+  if (state.eventsLog.length > lastFeedLen) {
+    const fresh = state.eventsLog.slice(lastFeedLen);
+    if (fresh.some(e => e.kind !== 'trade' && e.kind !== 'travel') && !feedOpen) buzz(document.getElementById('hud-feed'));
+    lastFeedLen = state.eventsLog.length;
+  }
   renderNav();
   renderTab();
+  if (feedOpen || feedDocked()) refreshFeed();
+  // Whatever is still waiting for a decision survives a reload
+  state.pendingEvents = currentEvent ? [currentEvent, ...eventQueue] : [...eventQueue];
   saveGame(state);
 }
+
+// ---- Feed (burner phone) ----
+const feedBackdrop = document.createElement('div');
+feedBackdrop.className = 'feed-backdrop';
+const feedPanel = document.createElement('aside');
+feedPanel.className = 'feed-panel';
+feedPanel.id = 'feed-panel';
+feedPanel.setAttribute('aria-label', 'Feed');
+document.body.append(feedBackdrop, feedPanel);
+let feedOpen = false;
+let feedFilter: FeedFilter = 'all';
+let feedUnreadFrom = 0;
+let releaseSheet: () => void = () => {};
+const dockQuery = window.matchMedia('(min-width: 1400px)');
+function feedDocked(): boolean { return dockQuery.matches && currentScreen === 'game'; }
+
+function refreshFeed(): void {
+  if (!state) return;
+  renderFeed(feedPanel, state, feedFilter, feedUnreadFrom);
+}
+
+function openFeed(): void {
+  if (!state || feedOpen) return;
+  if (feedDocked()) { feedPanel.querySelector('.feed-list')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  feedUnreadFrom = state.feedSeen ?? 0;
+  feedOpen = true;
+  refreshFeed();
+  state.feedSeen = state.eventsLog.length;
+  renderHUD(hud, state);
+  renderTab();
+  releaseSheet = openSheet(feedPanel, feedBackdrop, closeFeed);
+  (feedPanel.querySelector('#feed-close') as HTMLElement | null)?.focus({ preventScroll: true });
+}
+
+function closeFeed(): void {
+  if (!feedOpen) return;
+  feedOpen = false;
+  releaseSheet();
+  closeSheet(feedPanel, feedBackdrop);
+  if (state) { feedUnreadFrom = state.eventsLog.length; renderGame(); }
+}
+
+feedPanel.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest('#feed-close')) { closeFeed(); return; }
+  const f = t.closest('[data-feed-filter]') as HTMLElement | null;
+  if (f) { feedFilter = f.dataset.feedFilter as FeedFilter; refreshFeed(); }
+});
+feedBackdrop.addEventListener('click', closeFeed);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && feedOpen) closeFeed(); });
+dockQuery.addEventListener('change', () => {
+  document.body.classList.toggle('feed-docked', feedDocked());
+  if (feedOpen && feedDocked()) { feedOpen = false; releaseSheet(); feedBackdrop.classList.remove('open'); }
+  if (feedDocked()) { feedUnreadFrom = state?.eventsLog.length ?? 0; refreshFeed(); }
+});
+
+// Global shortcuts: the phone icon, the feed peek on the market, loan chip → bank
+document.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest('#hud-feed') || t.closest('[data-open-feed]')) { openFeed(); return; }
+  const go = t.closest('[data-goto-tab]') as HTMLElement | null;
+  if (go && state) { activeTab = go.dataset.gotoTab!; renderNav(); renderTab(); window.scrollTo({ top: 0 }); }
+});
 
 /** Nav dots for things that need you: fronts coming due, crew with a pile of cash */
 function renderNav(): void {
@@ -163,7 +263,7 @@ function renderNav(): void {
   const badges = {
     plugs: s.consignments.some(c => c.dueDay - s.day <= 1),
     team: s.teammates.some(t => getFlightRisk(t) >= 0.05 || (t.status === 'fled' && t.huntAvailable)),
-    finance: s.debt > getLoanSharkThresholds(s).warning,
+    finance: (() => { const d = getLoanDaysLeft(s); const l = getCurrentLender(s); return d != null && (d <= 2 || (!!l && isLenderHostile(s, l.id))); })(),
   };
   renderGameNav(gameNav, activeTab, {
     onTabChange: (tab) => { activeTab = tab; renderNav(); renderTab(); window.scrollTo({ top: 0 }); },
@@ -187,6 +287,7 @@ function renderTab(): void {
     onBuyPrecursor: handleBuyPrecursor, onStartCook: handleStartCook, onUpgradeLab: handleUpgradeLab,
     onOpenTrade: handleOpenTrade, onBuyOut: handleBuyOut, onMakePeace: handleMakePeace, onCutTies: handleCutTies,
     onUpgradeTerritory: handleUpgradeTerritory, onRetire: handleRetire,
+    onExtendLoan: handleExtendLoan, onBuySecurity: handleBuySecurity,
   };
 
   switch (activeTab) {
@@ -228,12 +329,13 @@ function renderTab(): void {
 // ---- Trade Handlers ----
 function handleBuy(drugId: string, qty: number): void {
   if (!state) return;
+  const cashBefore = state.cash;
   const result = buyDrug(state, drugId, qty);
   if (result.success) {
     playBuy();
     const displayMsg = result.flavorMessage || result.message;
     showToast(toastContainer, displayMsg, 'success');
-    state.eventsLog.push({ day: state.day, event: displayMsg });
+    logFeed(state, result.message, 'trade', 'info', [`-${shortMoney(cashBefore - state.cash)}`]);
     const row = gameContent.querySelector(`tr[data-drug="${drugId}"]`);
     if (row) flashElement(row as HTMLElement, 'rgba(52,199,89,0.15)');
   } else {
@@ -245,12 +347,13 @@ function handleBuy(drugId: string, qty: number): void {
 
 function handleSell(drugId: string, qty: number): void {
   if (!state) return;
+  const cashBefore = state.cash;
   const result = sellDrug(state, drugId, qty);
   if (result.success) {
     playSell();
     const displayMsg = result.flavorMessage || result.message;
     showToast(toastContainer, displayMsg, 'success');
-    state.eventsLog.push({ day: state.day, event: displayMsg });
+    logFeed(state, result.message, 'trade', 'good', [`+${shortMoney(state.cash - cashBefore)}`]);
     const cashEl = document.getElementById('hud-cash');
     if (cashEl) pulse(cashEl);
   } else {
@@ -276,9 +379,10 @@ function closeModal(): Promise<void> {
 /** In-game confirm (browser confirm() would block the page) */
 function confirmAction(title: string, message: string, confirmLabel: string, onYes: () => void, danger = true): void {
   const modal = resetModal();
+  modal.className = `event-modal ev-card ${danger ? 'tone-bad' : 'tone-warn'}`;
   modal.innerHTML = `
-    <div class="event-title ${danger ? 'danger' : 'warning'}">${title}</div>
-    <div class="event-message">${message}</div>
+    <h2 class="ev-title">${title}</h2>
+    <p class="ev-message">${message}</p>
     <div class="modal-actions">
       <button class="btn" id="confirm-no">Cancel</button>
       <button class="btn ${danger ? 'btn-danger' : 'btn-warning'}" id="confirm-yes">${confirmLabel}</button>
@@ -353,16 +457,15 @@ function handleStayNight(): void {
   const result = stayNight(state);
   if (!result.success) return;
 
-  if (result.events.length > 0) eventQueue.push(...result.events);
+  enqueue(result.events);
 
   const stayMsg = result.flavorMessage || `Laid low in ${state.location.name}. Day ${state.day}.`;
-  state.eventsLog.push({ day: state.day, event: stayMsg });
   activeTab = 'market';
   renderGame();
   showToast(toastContainer, stayMsg, 'info');
 
   if (eventQueue.length > 0) processEventQueue();
-  if (state?.gameOver && eventQueue.length === 0) goToGameOver();
+  else if (state?.gameOver) goToGameOver();
 }
 
 // ---- Travel ----
@@ -397,28 +500,15 @@ async function handleTravel(locationId: string): Promise<void> {
     return;
   }
 
-  // Separate combat events from regular events
-  const combatEvents = result.events.filter(e => e.type === 'combat');
-  const otherEvents = result.events.filter(e => e.type !== 'combat');
-
-  if (otherEvents.length > 0) eventQueue.push(...otherEvents);
+  enqueue(result.events);
 
   const travelMsg = result.flavorMessage || `Arrived in ${state.location.name}. Day ${state.day}.`;
-  state.eventsLog.push({ day: state.day, event: travelMsg });
   activeTab = 'market';
   renderGame();
   showToast(toastContainer, travelMsg, 'info');
 
-  // Handle combat first, then other events
-  if (combatEvents.length > 0) {
-    showCombat();
-  } else if (eventQueue.length > 0) {
-    processEventQueue();
-  }
-
-  if (state?.gameOver && combatEvents.length === 0 && eventQueue.length === 0) {
-    goToGameOver();
-  }
+  if (eventQueue.length > 0) processEventQueue();
+  else if (state?.gameOver) goToGameOver();
 }
 
 // ---- Finance ----
@@ -553,8 +643,14 @@ function handleAssignTeammate(teammateId: string): void {
 function handleDealerInteract(dealerId: string, action: string): void {
   if (!state) return;
   const dealer = NPC_DEALERS.find(d => d.id === dealerId);
-  if (action === 'confront' && dealer && state.dealers[dealerId]?.status === 'allied') {
-    confirmAction(`Betray ${dealer.name}?`, 'Their crew is caught off guard, but every other plug you work with hears about it (-25 trust). +10 heat. Win and the city is yours.', 'Do it', () => runDealerInteract(dealerId, action));
+  if (action === 'confront' && dealer) {
+    const preview = previewPlugFight(state, dealerId);
+    const odds = Math.round((preview?.odds ?? 0) * 100);
+    const oddsLine = `Their crew: ${preview?.encounter.enemyHP} HP, hits for ${preview?.encounter.enemyDamage}. Your odds right now: <b class="${odds >= 60 ? 'odds-good' : odds >= 30 ? 'odds-even' : 'odds-bad'}">${odds}%</b>.${odds < 30 ? ' Get a bigger gun, armor or security first.' : ''}`;
+    const betray = state.dealers[dealerId]?.status === 'allied';
+    confirmAction(betray ? `Betray ${dealer.name}?` : `Hit ${dealer.name}'s HQ?`,
+      `${betray ? 'Their crew is caught off guard, but every other plug you work with hears about it (-25 trust). +10 heat. ' : ''}Win and the city is yours.<br><br>${oddsLine}`,
+      odds < 30 ? 'Do it anyway' : 'Do it', () => runDealerInteract(dealerId, action));
     return;
   }
   runDealerInteract(dealerId, action);
@@ -692,11 +788,25 @@ function handleRepayConsignment(dealerId: string): void {
   renderGame();
 }
 
-// ---- Loan ----
-function handleBorrowLoan(amount: number): void {
+// ---- Loan & security ----
+function handleBorrowLoan(amount: number, lenderId?: string): void {
   if (!state) return;
-  const r = borrowLoan(state, amount);
+  const r = borrowLoan(state, amount, lenderId);
+  showToast(toastContainer, r.message, r.success ? 'warning' : 'error', 3500);
+  if (r.success) playSell();
+  renderGame();
+}
+function handleExtendLoan(): void {
+  if (!state) return;
+  const r = extendLoan(state);
+  showToast(toastContainer, r.message, r.success ? 'warning' : 'error');
+  renderGame();
+}
+function handleBuySecurity(level: number): void {
+  if (!state) return;
+  const r = buySecurity(state, level);
   showToast(toastContainer, r.message, r.success ? 'success' : 'error');
+  if (r.success) playBuy();
   renderGame();
 }
 
@@ -704,111 +814,210 @@ function handleBorrowLoan(amount: number): void {
 function showCombat(): void {
   if (!state?.combat) return;
   playAlert();
+  resetModal();
   renderCombat(eventOverlay, state);
   animateEventIn(eventOverlay, eventModal);
   bindCombatButtons();
 }
 
-function bindCombatButtons(): void {
-  const fightBtn = eventModal.querySelector('#combat-fight');
-  const runBtn = eventModal.querySelector('#combat-run');
-  const bribeBtn = eventModal.querySelector('#combat-bribe');
-  const surrenderBtn = eventModal.querySelector('#combat-surrender');
+function barPct(sel: string): number {
+  const el = eventModal.querySelector(sel) as HTMLElement | null;
+  return el ? parseFloat(el.style.width) || 0 : 0;
+}
 
+/** Hit numbers, flashes and sliding bars after a round */
+function playRound(result: CombatActionResult, youBefore: number, foeBefore: number): void {
+  slideBar(eventModal.querySelector('.cb-you .cb-fill'), youBefore);
+  slideBar(eventModal.querySelector('.cb-foe .cb-fill'), foeBefore);
+  const foe = eventModal.querySelector('#cb-foe') as HTMLElement | null;
+  const you = eventModal.querySelector('#cb-you') as HTMLElement | null;
+  if (result.dealt) { floatText(foe, `-${result.dealt}`, 'dmg-out'); hitFighter(foe, result.dealt >= 40); playHit(result.dealt >= 40); }
+  else if (result.log.some(l => /missed with/i.test(l))) floatText(foe, 'miss', 'miss');
+  if (result.taken) { setTimeout(() => { floatText(you, `-${result.taken}`, 'dmg-in'); hitFighter(you, result.taken! >= 25); shake(eventModal, result.taken! >= 25 ? 1.4 : 0.8); playHit(result.taken! >= 25); }, 220); }
+}
+
+function bindCombatButtons(): void {
   const handleAction = (action: string): void => {
-    if (!state) return;
+    if (!state?.combat) return;
+    const youBefore = barPct('.cb-you .cb-fill');
+    const foeBefore = barPct('.cb-foe .cb-fill');
+    const enc = state.combat.encounter;
     const result = combatAction(state, action);
     if (!result) return;
 
     if (result.result !== 'continue') {
       // Combat over — the engine already handled loot, stats and any territory takeover
-      const modal = resetModal();
-      const resultTitle = { win: 'VICTORY', fled: 'ESCAPED', bribed: 'BRIBED', surrendered: 'SURRENDERED' }[result.result];
-      const resultClass = result.result === 'win' ? 'success' : result.result === 'surrendered' ? 'warning' : 'info';
-      modal.innerHTML = `
-        <div class="event-title ${resultClass}">${resultTitle}</div>
-        <div class="combat-log" style="background:var(--bg-input);border-radius:6px;padding:0.75rem;margin-bottom:1rem;font-size:0.85rem;text-align:left;">
-          ${result.log.map(l => `<div>${l}</div>`).join('')}
-        </div>
-        <button class="btn btn-primary" id="btn-dismiss-event">Continue</button>
-      `;
-      modal.querySelector('#btn-dismiss-event')?.addEventListener('click', async () => {
-        await animateEventOut(eventOverlay, eventModal);
-        renderGame();
-        if (state?.gameOver) { goToGameOver(); return; }
-        if (eventQueue.length > 0) processEventQueue();
-      }, { once: true });
-    } else if (result.result === 'continue') {
-      // Still fighting
-      renderCombat(eventOverlay, state);
-      bindCombatButtons();
-      if (state?.gameOver) {
-        // Dead
-        setTimeout(async () => {
-          await animateEventOut(eventOverlay, eventModal);
-          goToGameOver();
-        }, 1500);
-      }
+      const resultTitle = { win: 'VICTORY', fled: 'ESCAPED', bribed: 'PAID OFF', surrendered: 'SURRENDERED' }[result.result];
+      const resultClass = result.result === 'win' ? 'good' : result.result === 'surrendered' ? 'bad' : 'info';
+      if (result.dealt) floatText(eventModal.querySelector('#cb-foe'), `-${result.dealt}`, 'dmg-out');
+      if (result.result === 'win') playWin(); else if (result.result === 'surrendered') playLose(); else playTap();
+      renderGame();
+      combatStinger(eventModal, resultTitle, resultClass).then(() => {
+        swapCard(eventModal, () => {
+          resetModal();
+          eventModal.className = `event-modal ev-card ev-outcome tone-${resultClass}`;
+          eventModal.innerHTML = `
+            <div class="ev-top"><span class="ev-kicker">${enc.emoji} ${enc.name}</span></div>
+            <h2 class="ev-title">${resultTitle}</h2>
+            <div class="cb-log final">${result.log.map(l => `<div>${l}</div>`).join('')}</div>
+            <button class="btn btn-primary ev-continue" id="btn-dismiss-event">Continue</button>`;
+          eventModal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => closeAndNext(), { once: true });
+        });
+      });
+      return;
     }
+
+    renderCombat(eventOverlay, state);
+    playRound(result, youBefore, foeBefore);
+    if (state.gameOver) {
+      playLose();
+      eventModal.querySelectorAll<HTMLButtonElement>('.cb-act').forEach(b => { b.disabled = true; });
+      combatStinger(eventModal, 'DEAD', 'bad').then(async () => {
+        await animateEventOut(eventOverlay, eventModal);
+        eventQueue = []; currentEvent = null;
+        goToGameOver();
+      });
+      return;
+    }
+    bindCombatButtons();
   };
 
-  fightBtn?.addEventListener('click', () => handleAction('fight'), { once: true });
-  runBtn?.addEventListener('click', () => handleAction('run'), { once: true });
-  bribeBtn?.addEventListener('click', () => handleAction('bribe'), { once: true });
-  surrenderBtn?.addEventListener('click', () => handleAction('surrender'), { once: true });
+  const bind = (id: string, action: string) => eventModal.querySelector(id)?.addEventListener('click', () => handleAction(action), { once: true });
+  bind('#combat-fight', 'fight');
+  bind('#combat-cover', 'cover');
+  bind('#combat-run', 'run');
+  bind('#combat-bribe', 'bribe');
+  bind('#combat-surrender', 'surrender');
 }
 
 // ---- Event Queue ----
-function processEventQueue(onAllDone?: () => void): void {
-  if (processingEvent || eventQueue.length === 0) { if (onAllDone) onAllDone(); return; }
-  processingEvent = true;
+// Overnight news that needs no answer is folded into one "Morning Report".
+// Decisions, fights, milestones and raids get their own card. When a pile
+// stacks up, "Skip" answers the rest with the cautious option.
+const CARD_TYPES = new Set(['combat', 'milestone', 'government_strike', 'consignment_default', 'security']);
+function needsCard(e: GameEvent): boolean {
+  return !!e.choices?.length || CARD_TYPES.has(e.type);
+}
 
+function enqueue(events: GameEvent[]): void {
+  if (!events.length) return;
+  const passive = events.filter(e => !needsCard(e));
+  const combat = events.filter(e => e.type === 'combat');
+  const cards = events.filter(e => needsCard(e) && e.type !== 'combat');
+  const batch: GameEvent[] = [];
+  if (passive.length) batch.push({ type: 'digest', title: 'Morning Report', message: '', storyData: { items: passive } });
+  batch.push(...combat, ...cards);
+  if (eventQueue.length === 0 && !processingEvent) { batchSeen = 0; batchTotal = 0; }
+  batchTotal += batch.length;
+  eventQueue.push(...batch);
+}
+
+/** Decisions still waiting (fights can't be skipped) */
+function skippableCount(includeCurrent: boolean): number {
+  return eventQueue.filter(e => e.type !== 'combat').length + (includeCurrent ? 1 : 0);
+}
+
+function viewOpts(includeCurrent: boolean): EventViewOptions {
+  const remaining = skippableCount(includeCurrent);
+  return { index: batchSeen, total: batchTotal, skippable: remaining >= 2 ? remaining : 0 };
+}
+
+async function closeAndNext(): Promise<void> {
+  releaseSwipe();
+  await animateEventOut(eventOverlay, eventModal);
+  processingEvent = false;
+  currentEvent = null;
+  renderGame();
+  if (state?.gameOver) { eventQueue = []; goToGameOver(); return; }
+  processEventQueue();
+}
+
+let releaseSwipe: () => void = () => {};
+
+/** Answer everything left with the safe option; fights still have to be fought */
+function skipRest(includeCurrent: boolean): void {
+  if (!state) return;
+  const todo = includeCurrent && currentEvent ? [currentEvent, ...eventQueue] : [...eventQueue];
+  const keep: GameEvent[] = [];
+  let skipped = 0;
+  for (const ev of todo) {
+    if (ev.type === 'combat') { keep.push(ev); continue; }
+    if (ev.choices?.length) {
+      const out = skipEvent(state, ev);
+      if (out?.events) keep.push(...out.events);
+      skipped++;
+      if (state.gameOver) break;
+    } else if (ev.type !== 'digest') {
+      skipped++;
+    }
+  }
+  eventQueue = keep;
+  currentEvent = null;
+  batchSeen = 0; batchTotal = keep.length;
+  showToast(toastContainer, `Skipped ${skipped} — played it safe. Check the feed for what happened.`, 'info', 3200);
+  closeAndNext();
+}
+
+function processEventQueue(): void {
+  if (processingEvent || !state) return;
+  if (eventQueue.length === 0) { renderGame(); if (state.gameOver) goToGameOver(); return; }
+  processingEvent = true;
   const event = eventQueue.shift()!;
+  batchSeen++;
+
   if (event.type === 'combat') {
     // Fights get the combat screen; its Continue button resumes the queue
     processingEvent = false;
-    if (state?.combat) { showCombat(); return; }
-    processEventQueue(onAllDone);
+    if (state.combat) { processingEvent = true; showCombat(); return; }
+    processEventQueue();
     return;
   }
-  playAlert();
-  renderEvent(eventOverlay, event);
+
+  resetModal();
+  if (event.type === 'digest') {
+    renderDigest(eventOverlay, state, (event.storyData?.items || []) as GameEvent[], getLastNight(), viewOpts(false));
+    playNotify();
+  } else {
+    if (event.choices?.length) currentEvent = event;
+    renderEvent(eventOverlay, event, viewOpts(!!event.choices?.length));
+    if (event.type === 'milestone') playWin(); else playAlert();
+  }
   animateEventIn(eventOverlay, eventModal);
+  renderGame(); // saves the pending decision
 
-  const afterDismiss = async () => {
-    await animateEventOut(eventOverlay, eventModal);
-    processingEvent = false;
-    renderGame();
-    if (state?.gameOver) { eventQueue = []; goToGameOver(); return; }
-    if (eventQueue.length > 0) processEventQueue(onAllDone);
-    else if (onAllDone) onAllDone();
-  };
-
+  eventModal.querySelector('#btn-skip-rest')?.addEventListener('click', () => skipRest(!!event.choices?.length), { once: true });
   const dismissBtn = eventModal.querySelector('#btn-dismiss-event');
   if (dismissBtn) {
-    dismissBtn.addEventListener('click', afterDismiss, { once: true });
+    dismissBtn.addEventListener('click', () => closeAndNext(), { once: true });
+    releaseSwipe = swipeToDismiss(eventModal, () => { eventOverlay.classList.remove('active'); processingEvent = false; currentEvent = null; renderGame(); processEventQueue(); });
   }
 
-  // Handle interactive event choice buttons
-  const choiceBtns = eventModal.querySelectorAll<HTMLElement>('.event-choice-btn');
-  if (choiceBtns.length > 0 && event.choices) {
-    choiceBtns.forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const idx = parseInt(btn.dataset.choiceIdx || '0');
-        const choice = event.choices![idx];
-        if (choice && state) {
-          const result = applyEventChoice(state, choice.effect, choice.params);
-          // Show result as a follow-up event
-          if (result.events && result.events.length > 0) {
-            eventQueue.unshift(...result.events);
+  eventModal.querySelectorAll<HTMLButtonElement>('.ev-choice').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!state || btn.disabled) return;
+      playTap();
+      const idx = parseInt(btn.dataset.choiceIdx || '0');
+      const label = event.choices?.[idx]?.label || '';
+      const outcome = resolveEventChoice(state, event, idx);
+      currentEvent = null;
+      if (outcome.events?.length) { eventQueue.unshift(...outcome.events); batchTotal += outcome.events.length; }
+      renderGame();
+      if (outcome.tone === 'good') playSell(); else if (outcome.tone === 'bad') playLose();
+      swapCard(eventModal, () => {
+        renderOutcome(eventOverlay, event, label, outcome, viewOpts(false));
+        eventModal.querySelector('#btn-skip-rest')?.addEventListener('click', () => skipRest(false), { once: true });
+        eventModal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => {
+          // Straight into the fight without closing the overlay
+          if (eventQueue[0]?.type === 'combat' && state?.combat && !state.gameOver) {
+            eventQueue.shift(); batchSeen++;
+            swapCard(eventModal, () => { renderCombat(eventOverlay, state!); bindCombatButtons(); playAlert(); });
+            return;
           }
-          showToast(toastContainer, result.message);
-
-        }
-        await afterDismiss();
-      }, { once: true });
-    });
-  }
+          closeAndNext();
+        }, { once: true });
+      });
+    }, { once: true });
+  });
 }
 
 // ---- Debug Hook (localhost only) ----
@@ -816,6 +1025,14 @@ if (location.hostname === 'localhost') {
   window.__DRUGWARZ_DEBUG__ = {
     getState: () => state,
     setState: (s) => { state = s; renderGame(); },
+    // Fire a story event by id, e.g. __DRUGWARZ_DEBUG__.story('night_robbery')
+    story: (id) => {
+      if (!state) return;
+      const ev = fireStorylet(state, id);
+      if (!ev) { showToast(toastContainer, `Story "${id}" can't fire right now.`, 'error'); return; }
+      enqueue([ev]);
+      processEventQueue();
+    },
   };
 }
 

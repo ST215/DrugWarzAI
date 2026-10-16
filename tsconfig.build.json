@@ -5,8 +5,14 @@
     "rewriteRelativeImportExtensions": true,
     "outDir": "dist",
     "rootDir": ".",
-    "sourceMap": true
+    "sourceMap": true,
+    "incremental": true,
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
-  "include": ["js/*.ts"],
-  "exclude": ["js/__tests__/**"]
+  "include": [
+    "js/*.ts"
+  ],
+  "exclude": [
+    "js/__tests__/**"
+  ]
 }

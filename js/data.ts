@@ -2,7 +2,7 @@
 // DRUG WARZ - Game Data
 // ============================================
 
-import type { Drug, Location, Weapon, Property, CityItem, TeammateType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection, Precursor, Recipe, LabUpgrade, TerritoryLevel } from './types.ts';
+import type { Drug, Location, Weapon, Property, CityItem, TeammateType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection, Precursor, Recipe, LabUpgrade, TerritoryLevel, Lender, SecurityTier, Pace } from './types.ts';
 
 export const DRUGS: readonly Drug[] = [
   {
@@ -600,6 +600,59 @@ export const ENCOUNTER_TYPES: readonly EncounterType[] = [
     region: 'international',
     description: 'Military forces have engaged!',
     tier: 4, minHeat: 70, minNetWorth: 500000,
+  },
+  // ---- Big-money threats: only show up once you're worth a target ----
+  {
+    id: 'task_force',
+    name: 'Federal Task Force',
+    emoji: '🚁',
+    enemyHP: 220,
+    enemyDamage: 40,
+    enemyAccuracy: 0.65,
+    lootCash: { min: 20_000, max: 80_000 },
+    fleeChance: 0.25,
+    bribeCost: 0.08,
+    description: 'Helicopters, battering rams, and a warrant with your name on it.',
+    tier: 5, minHeat: 40, minNetWorth: 5_000_000,
+  },
+  {
+    id: 'rival_hit_squad',
+    name: 'Rival Hit Squad',
+    emoji: '🎯',
+    enemyHP: 260,
+    enemyDamage: 45,
+    enemyAccuracy: 0.65,
+    lootCash: { min: 50_000, max: 250_000 },
+    fleeChance: 0.3,
+    bribeCost: 0,
+    description: 'A rival empire decided you are bad for business.',
+    tier: 5, minHeat: 0, minNetWorth: 5_000_000,
+  },
+  {
+    id: 'merc_kill_team',
+    name: 'Mercenary Kill Team',
+    emoji: '🪖',
+    enemyHP: 420,
+    enemyDamage: 60,
+    enemyAccuracy: 0.7,
+    lootCash: { min: 250_000, max: 1_500_000 },
+    fleeChance: 0.2,
+    bribeCost: 0,
+    description: 'Ex-special forces, paid in advance, very good at this.',
+    tier: 6, minHeat: 0, minNetWorth: 50_000_000,
+  },
+  {
+    id: 'black_ops',
+    name: 'Black Ops Unit',
+    emoji: '🛰️',
+    enemyHP: 650,
+    enemyDamage: 80,
+    enemyAccuracy: 0.75,
+    lootCash: { min: 1_000_000, max: 6_000_000 },
+    fleeChance: 0.15,
+    bribeCost: 0.04,
+    description: 'No insignia. No warrant. Somebody very high up wants you gone.',
+    tier: 7, minHeat: 50, minNetWorth: 250_000_000,
   },
 ];
 
@@ -1370,6 +1423,130 @@ export const LOAN_SHARK: LoanShark = {
   ],
 };
 
+
+/**
+ * Who'll lend to you climbs with your net worth: from a neighborhood shark
+ * to a boss with more money than you. Bigger lenders lend more, charge less,
+ * give you longer — and send far worse people when you're late.
+ */
+export const LENDERS: readonly Lender[] = [
+  {
+    id: 'vinnie',
+    name: 'Vinnie the Shark',
+    title: 'Neighborhood loan shark',
+    emoji: '🦈',
+    minNetWorth: 0,
+    maxLoan: 250_000,
+    netWorthRatio: 0.5,
+    rate: 0.10,
+    termDays: 10,
+    blurb: 'Lends out of the back of a laundromat. Remembers every dollar.',
+    collectors: 'Two guys with a bat take what you have. If it is not enough, they take it out of you.',
+    enforcer: { name: "Vinnie's Muscle", emoji: '🏏', hp: 45, damage: 10, accuracy: 0.5 },
+    messages: {
+      due: 'Vinnie calls. "Two days, kid. Don\'t make me drive over there."',
+      late: 'Vinnie\'s guys are leaning on your car when you come outside.',
+      hunt: 'Vinnie put the word out. Every corner boy in the city is looking for you.',
+      paid: 'Vinnie counts it twice, then smiles. "Pleasure doing business."',
+    },
+  },
+  {
+    id: 'kessler',
+    name: 'Mr. Kessler',
+    title: 'Banker for a regional crime family',
+    emoji: '💼',
+    minNetWorth: 250_000,
+    maxLoan: 10_000_000,
+    netWorthRatio: 0.6,
+    rate: 0.06,
+    termDays: 12,
+    blurb: 'Soft-spoken, wears cufflinks, has never once raised his voice.',
+    collectors: 'A crew that burns your stash and breaks your hands, in that order.',
+    enforcer: { name: "Kessler's Crew", emoji: '💼', hp: 110, damage: 22, accuracy: 0.6 },
+    messages: {
+      due: 'A handwritten note under your door: "Thursday. — K."',
+      late: 'Kessler sends his regards. And three men in a van.',
+      hunt: 'The family has written you off. The contract is open.',
+      paid: 'Kessler shakes your hand. "The family appreciates punctuality."',
+    },
+  },
+  {
+    id: 'meridian',
+    name: 'Meridian Holdings',
+    title: 'Private entity. No address. No faces.',
+    emoji: '🕶️',
+    minNetWorth: 5_000_000,
+    maxLoan: 250_000_000,
+    netWorthRatio: 0.75,
+    rate: 0.035,
+    termDays: 14,
+    blurb: 'You only ever talk to an encrypted chat window. It already knows your mother\'s maiden name.',
+    collectors: 'Your accounts freeze, your files leak to the feds, and then the contractors arrive.',
+    enforcer: { name: 'Meridian Contractors', emoji: '🕶️', hp: 240, damage: 40, accuracy: 0.68 },
+    messages: {
+      due: 'Encrypted message: "Repayment window closes in 48 hours."',
+      late: 'Your bank calls about "unusual activity." Then the line goes dead.',
+      hunt: 'Meridian has classified you as a write-off. Contractors are en route.',
+      paid: 'Encrypted message: "Account settled. Meridian values the relationship."',
+    },
+  },
+  {
+    id: 'general',
+    name: 'The General',
+    title: 'President-for-life of a small island republic',
+    emoji: '🎖️',
+    minNetWorth: 50_000_000,
+    maxLoan: 2_000_000_000,
+    netWorthRatio: 1.0,
+    rate: 0.025,
+    termDays: 21,
+    blurb: 'Lends from a national treasury he treats as a personal account. Has an army and diplomatic immunity.',
+    collectors: 'International warrants, frozen assets, and a presidential guard that does not take prisoners.',
+    enforcer: { name: 'Presidential Guard', emoji: '🎖️', hp: 380, damage: 55, accuracy: 0.7 },
+    messages: {
+      due: 'A diplomatic courier delivers a sealed letter. The wax seal is a skull.',
+      late: 'Interpol just received a red notice with your name on it. Courtesy of the General.',
+      hunt: 'The General has declared you an enemy of the state. His guard is hunting you.',
+      paid: 'The General sends a medal. It is real gold. You are a friend of the republic.',
+    },
+  },
+  {
+    id: 'widow',
+    name: 'La Viuda',
+    title: 'The cartel boss who is richer than you',
+    emoji: '🕷️',
+    minNetWorth: 250_000_000,
+    maxLoan: 10_000_000_000,
+    netWorthRatio: 1.5,
+    rate: 0.02,
+    termDays: 30,
+    blurb: 'Worth ten of you. Buried three husbands and two governments. Lends because she enjoys owning people.',
+    collectors: 'She takes your cities one at a time, then your crew, then you.',
+    enforcer: { name: "La Viuda's Sicarios", emoji: '🕷️', hp: 520, damage: 72, accuracy: 0.74 },
+    messages: {
+      due: 'A black orchid on your pillow. You live alone.',
+      late: 'One of your safehouses burned last night. Nobody inside was spared.',
+      hunt: 'La Viuda has stopped asking. Her sicarios have your photo.',
+      paid: 'La Viuda laughs. "You pay like a man who wants to live. Come see me again."',
+    },
+  },
+];
+
+/** Bodyguards to private armies: your side of every fight once the money is serious */
+export const SECURITY_TIERS: readonly SecurityTier[] = [
+  { level: 1, name: 'Bodyguard', emoji: '🕴️', price: 250_000, upkeep: 1_000, damage: 25, reduction: 0.2, description: 'An ex-cop who watches the door and shoots straight.' },
+  { level: 2, name: 'Security Detail', emoji: '🚙', price: 2_500_000, upkeep: 8_000, damage: 70, reduction: 0.4, description: 'Four professionals, armored SUVs, rotating routes.' },
+  { level: 3, name: 'Private Military', emoji: '🪖', price: 25_000_000, upkeep: 60_000, damage: 180, reduction: 0.6, description: 'A contracted unit with heavy weapons and a medic.' },
+  { level: 4, name: 'Personal Army', emoji: '🛡️', price: 250_000_000, upkeep: 500_000, damage: 450, reduction: 0.75, description: 'Compounds, convoys, drones. Coming for you is a war.' },
+];
+
+/** How often the world pushes back. Players pick this when starting a run. */
+export const PACE_CONFIG: Record<Pace, { label: string; blurb: string; beats: number; fights: number }> = {
+  chill: { label: 'Chill', blurb: 'Fewer interruptions. More time to trade.', beats: 0.55, fights: 0.55 },
+  street: { label: 'Street', blurb: 'Something happens most days.', beats: 1, fights: 1 },
+  warzone: { label: 'Warzone', blurb: 'Constant action. Bring a bigger gun.', beats: 1.6, fights: 1.7 },
+};
+
 // ---- FLAVOR MESSAGES ----
 export const FLAVOR_MESSAGES: FlavorMessages = {
   buy: {
@@ -2010,7 +2187,15 @@ export const TECH_STACK: readonly TechStackItem[] = [
 export const HELP_SECTIONS: readonly HelpSection[] = [
   {
     title: 'How to Play',
-    content: `Buy low in one city, travel, sell high in another. Pay off the loan shark, keep your heat down, and grow from a corner hustle into an empire. Classic gives you 30 days. Endless has no clock — retire from the Bank tab whenever you want to lock in your score.`,
+    content: `Buy low in one city, travel, sell high in another. Pay off Vinnie, keep your heat down, and grow from a corner hustle into an empire. Classic gives you 30 days. Endless has no clock — retire from the Bank tab whenever you want to lock in your score. Pick an action level when you start: Chill, Street or Warzone.`,
+  },
+  {
+    title: 'Every Night Something Happens',
+    content: `Most nights the city throws something at you: a deal that's too good, a door kicked in, a plug asking a favor, a reporter, a contract on your head. Each choice shows its odds or cost. Some decisions come back days later. When several pile up, "Skip" answers the rest with the safe option. Overnight news that needs no answer lands in one Morning Report.`,
+  },
+  {
+    title: 'The Feed',
+    content: `Tap the phone in the top bar (or the latest line on the Market) to open your burner: everything that's happened, newest first, grouped by day, with filters for money, danger and business. A red badge counts what you haven't read. On a wide screen it stays open beside the game.`,
   },
   {
     title: 'The Market',
@@ -2026,7 +2211,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     title: 'Taking Over a City',
-    content: `Two ways to make a plug city yours: buy them out once they trust you (50+ trust), or hit their HQ and beat their crew. Betraying an ally works too — their crew is caught off guard — but your other allies hear about it. Territory pays you every day and cuts your buy prices there. Expand it through five levels (Corners → Blocks → District → Citywide → Cartel HQ) for more income, but big operations draw heat and rival crews will test you. Own all eight cities to become Kingpin.`,
+    content: `Two ways to make a plug city yours: buy them out once they trust you (50+ trust), or hit their HQ and beat their crew. Betraying an ally works too — their crew is caught off guard — but your other allies hear about it. Territory pays you every day and cuts your buy prices there. Expand it through five levels (Corners → Blocks → District → Citywide → Cartel HQ) for more income, but big operations draw heat and rival crews will test you. Own all eight cities to become Kingpin — every city then pays 1.5x.`,
   },
   {
     title: 'Crew',
@@ -2038,11 +2223,15 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     title: 'Combat',
-    content: `Cops, crews and cartels can stop you on the road. Fight with your weapon, run (every failed attempt makes the next one more likely), bribe the law, or give up your stash to walk away alive. Better weapons, armor and med kits keep you in the game.`,
+    content: `Cops, crews, cartels and collectors can come for you. Each fight shows your odds of winning it out. Attack, take cover (the next hit mostly misses you and your next shot is steadier), run (every failed attempt makes the next one likelier), bribe the law, or give up your stash to walk away alive. Before you hit a plug's HQ you'll see the odds. Weapons, armor, med kits — and later, security — keep you alive.`,
   },
   {
-    title: 'Loan Shark & Loans',
-    content: `You start $5,500 in debt at 10% a day. Let it double and the enforcers come: they take 60% of your cash toward the debt, and beat you if that doesn't cover enough. Once you're clear, you can borrow up to half your net worth — the shark's patience scales with what you borrowed.`,
+    title: 'Lenders',
+    content: `You start owing Vinnie the Shark $5,500 at 10% a day, due on day 11. Who'll lend to you climbs with your net worth: Vinnie, then Mr. Kessler (a crime family's banker, $250K+), Meridian Holdings (a faceless private entity, $5M+), The General (a president-for-life, $50M+) and La Viuda (a cartel boss richer than you, $250M+). Bigger lenders lend more, cheaper, for longer. Late? Collectors come every other day: pay, let them take what you have, buy time, or fight them. Three strikes and they hunt you until the debt is paid — and each one hurts you their own way. Pay on time and the next loan is cheaper.`,
+  },
+  {
+    title: 'Security',
+    content: `Once you're rich, the people coming for you are professionals. Hire security from the Bank tab — a bodyguard up to a personal army. They fight beside you every round and soak part of every hit, for a daily wage. Miss payroll and they walk.`,
   },
   {
     title: 'Bank',
