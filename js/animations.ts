@@ -7,8 +7,8 @@
 
 import {
   animate, stagger, createTimeline, createDraggable, createDrawable, createMotionPath, scrambleText, spring,
-// @ts-expect-error animejs v4 ESM bundle has no type declarations
-} from '../node_modules/animejs/dist/bundles/anime.esm.min.js';
+// @ts-expect-error served from /vendor (copied from node_modules at build; Pages uploads skip node_modules)
+} from '../vendor/anime.esm.min.js';
 
 interface Particle {
   x: number; y: number; vx: number; vy: number; r: number; alpha: number;

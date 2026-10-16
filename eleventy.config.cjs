@@ -10,7 +10,8 @@ module.exports = function (eleventyConfig) {
   eleventyConfig.watchIgnores.add('test-results/**');
   eleventyConfig.addPassthroughCopy('css');
   eleventyConfig.addPassthroughCopy('assets');
-  eleventyConfig.addPassthroughCopy({ 'node_modules/animejs': 'node_modules/animejs' });
+  // Cloudflare Pages uploads skip any node_modules folder, so ship the bundle under /vendor
+  eleventyConfig.addPassthroughCopy({ 'node_modules/animejs/dist/bundles/anime.esm.min.js': 'vendor/anime.esm.min.js' });
   eleventyConfig.addPassthroughCopy({ 'src/_data/i18n': 'src/_data/i18n' });
 
   // Date filter for sitemap
