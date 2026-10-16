@@ -6,7 +6,8 @@ test.describe('Website', () => {
     await expect(page.locator('h1')).toContainText('DRUG');
     await expect(page.locator('a.btn-primary').first()).toHaveAttribute('href', '/game/');
     await expect(page.locator('script[data-goatcounter]')).toHaveCount(1);
-    await expect(page.locator('script[data-cf-beacon]')).toHaveCount(1);
+    // Ours, plus the one Cloudflare Pages injects when Web Analytics is enabled on the project
+    expect(await page.locator('script[data-cf-beacon]').count()).toBeGreaterThanOrEqual(1);
   });
 
   test('each language has its own home page with a translation note', async ({ page }) => {
