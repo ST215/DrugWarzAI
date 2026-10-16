@@ -61,8 +61,10 @@ describe('travel', () => {
     expect(miamiCount).toBe(1);
   });
 
-  it('records price history for all drugs', () => {
+  it('shows price history from your last visit when you return to a city', () => {
     const state = createTestState();
+    travel(state, 'miami');
+    travel(state, 'detroit');
     travel(state, 'miami');
     for (const drug of DRUGS) {
       expect(state.priceHistory[drug.id]).toBeDefined();
@@ -89,10 +91,10 @@ describe('travel', () => {
     expect(state.cash).toBe(cashBefore + 500);
   });
 
-  it('decreases heat by 7', () => {
+  it('cools heat overnight (5 + 7%)', () => {
     const state = createTestState({ heat: 20 });
     travel(state, 'miami');
-    expect(state.heat).toBe(13);
+    expect(state.heat).toBe(14);
   });
 
   it('deducts travel cost for international locations', () => {

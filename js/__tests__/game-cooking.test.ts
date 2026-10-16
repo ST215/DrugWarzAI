@@ -332,11 +332,11 @@ describe('generatePrecursorPrices', () => {
 });
 
 describe('cooked purity integration', () => {
-  it('cooked drugs override market purity when selling', async () => {
+  it('cooked drugs sell at their cooked purity, not the street purity', async () => {
     const { sellDrug } = await import('../../js/game.ts');
     const state = labState({
       inventory: { meth: 5 },
-      cookedPurity: { meth: 95 },
+      stockPurity: { meth: 95 },
       purity: { meth: 50 },
       prices: { meth: 10000 },
     });
@@ -347,14 +347,14 @@ describe('cooked purity integration', () => {
     expect(state.cash).toBe(500000 + 12700);
   });
 
-  it('clears cookedPurity when all stock sold', async () => {
+  it('clears stock purity when all stock sold', async () => {
     const { sellDrug } = await import('../../js/game.ts');
     const state = labState({
       inventory: { meth: 1 },
-      cookedPurity: { meth: 90 },
+      stockPurity: { meth: 90 },
       prices: { meth: 10000 },
     });
     sellDrug(state, 'meth', 1);
-    expect(state.cookedPurity.meth).toBeUndefined();
+    expect(state.stockPurity.meth).toBeUndefined();
   });
 });

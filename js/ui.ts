@@ -2,7 +2,7 @@
 // DRUG WARZ - UI Renderer
 // ============================================
 
-import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES } from './data.ts';
+import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST } from './data.ts';
 import {
   getInventoryCount,
   getInventorySpace,
@@ -19,6 +19,24 @@ import {
   hasLabAt,
   getLabLevel,
   getPrecursorCount,
+  getPriceSignal,
+  getStockPurity,
+  purityMultiplier,
+  getTerritoryDiscount,
+  getTerritoryLevel,
+  getTerritoryIncome,
+  getPlugTrust,
+  getBulkDiscount,
+  getBuyoutCost,
+  getPeaceCost,
+  getFlightRisk,
+  getFleeChance,
+  getBankInterest,
+  getLoanSharkThresholds,
+  getWealthPressure,
+  getWealthEventChance,
+  calculateScore,
+  isKingpin,
 } from './game.ts';
 import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry } from './types.ts';
 
@@ -29,7 +47,6 @@ function money(n: number): string { return '$' + Math.round(n).toLocaleString();
 // Market sort state
 let _marketSortKey: 'name' | 'price' | 'range' | 'purity' = 'name';
 let _marketSortDir: 'asc' | 'desc' = 'asc';
-let _columnPinned = false;
 
 // AbortController to prevent event listener stacking on re-renders
 let _listenerAC: AbortController | null = null;
@@ -100,357 +117,346 @@ export function renderModeScreen(container: HTMLElement, handlers: { onSelectMod
 }
 
 // ---- HUD ----
+/** Compact money for tight spaces: $950, $12.4K, $3.2M, $1.05B */
+export function moneyShort(n: number): string {
+  const sign = n < 0 ? '-' : '';
+  const a = Math.abs(n);
+  // Round first, then pick the unit, so $999,999 reads $1.00M (not $1000.0K)
+  const units: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  for (const [size, unit] of units) {
+    const digits = unit === 'K' ? 1 : a >= size * 10 ? 1 : 2;
+    const rounded = Number((a / size).toFixed(digits));
+    if (unit === 'K' ? a >= 1e4 : rounded >= 1) {
+      if (rounded >= 1000 && unit !== 'B') continue;
+      return `${sign}$${rounded.toFixed(rounded >= 10 ? 1 : digits)}${unit}`;
+    }
+  }
+  return `${sign}$${Math.round(a).toLocaleString()}`;
+}
+
 export function renderHUD(hudEl: HTMLElement, state: GameState): void {
   const healthPct = (state.health / state.maxHealth) * 100;
   const healthClass = healthPct < 25 ? 'danger' : healthPct < 50 ? 'warning' : '';
-  const heatPct = state.heat;
-  const heatClass = heatPct >= 70 ? 'critical' : '';
+  const heatClass = state.heat >= 70 ? 'critical' : '';
   const dayLabel = state.mode === 'classic' ? `${state.day}/${state.maxDays}` : `${state.day}`;
+  const daysLeft = state.mode === 'classic' ? state.maxDays - state.day : Infinity;
+  const territories = Object.keys(state.territories || {}).length;
 
   hudEl.innerHTML = `
-    <div class="hud-grid">
-      <div class="hud-item">
-        <div class="hud-label">Cash</div>
-        <div class="hud-value cash" id="hud-cash">${money(state.cash)}</div>
+    <div class="hud">
+      <div class="hud-row">
+        <div class="hud-stat"><span class="hud-label">Cash</span><span class="hud-value cash" id="hud-cash">${moneyShort(state.cash)}</span></div>
+        <div class="hud-stat"><span class="hud-label">Bank</span><span class="hud-value bank">${moneyShort(state.bank)}</span></div>
+        <div class="hud-stat"><span class="hud-label">Debt</span><span class="hud-value ${state.debt > 0 ? 'debt' : 'paid'}">${state.debt > 0 ? moneyShort(state.debt) : 'PAID'}</span></div>
+        <div class="hud-stat"><span class="hud-label">Net Worth</span><span class="hud-value">${moneyShort(getNetWorth(state))}</span></div>
       </div>
-      <div class="hud-item">
-        <div class="hud-label">Bank</div>
-        <div class="hud-value">${money(state.bank)}</div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Debt</div>
-        <div class="hud-value debt">${state.debt > 0 ? money(state.debt) : 'PAID'}</div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Day</div>
-        <div class="hud-value">${dayLabel}</div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Location</div>
-        <div class="hud-value location">${state.location.name}</div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Health</div>
-        <div class="hud-value health">${state.health}%</div>
-        <div class="health-bar-container"><div class="health-bar ${healthClass}" style="width:${healthPct}%"></div></div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Fed Heat</div>
-        <div class="hud-value" style="color:var(--orange)">${heatPct}%</div>
-        <div class="heat-bar-container"><div class="heat-bar ${heatClass}" style="width:${heatPct}%"></div></div>
-      </div>
-      <div class="hud-item">
-        <div class="hud-label">Net Worth</div>
-        <div class="hud-value">${money(getNetWorth(state))}</div>
+      <div class="hud-row hud-status">
+        <div class="hud-chip location" title="Location">📍 ${state.location.name}${territories > 0 && state.territories[state.location.id] ? ' 🏴' : ''}</div>
+        <div class="hud-chip ${daysLeft <= 3 ? 'urgent' : ''}" title="Day">📅 ${dayLabel}</div>
+        <div class="hud-meter" title="Health">
+          <span class="hud-meter-label">❤️ <span class="health">${state.health}</span></span>
+          <div class="health-bar-container"><div class="health-bar ${healthClass}" style="width:${healthPct}%"></div></div>
+        </div>
+        <div class="hud-meter" title="Federal heat">
+          <span class="hud-meter-label">🔥 <span class="heat">${state.heat}</span></span>
+          <div class="heat-bar-container"><div class="heat-bar ${heatClass}" style="width:${state.heat}%"></div></div>
+        </div>
       </div>
     </div>
   `;
 }
 
 // ---- Game Nav ----
-export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: { onTabChange: (tab: string) => void }): void {
-  const tabs = [
-    { id: 'market', label: 'Market' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'travel', label: 'Travel' },
-    { id: 'shop', label: 'Shop' },
-    { id: 'team', label: 'Team' },
-    { id: 'plugs', label: 'Plugs' },
-    { id: 'finance', label: 'Bank' },
-    { id: 'stats', label: 'Stats' },
-    { id: 'help', label: '?' },
-  ];
+export const GAME_TABS = [
+  { id: 'market', label: 'Market', icon: '📈' },
+  { id: 'inventory', label: 'Stash', icon: '🎒' },
+  { id: 'travel', label: 'Travel', icon: '✈️' },
+  { id: 'plugs', label: 'Plugs', icon: '🤝' },
+  { id: 'team', label: 'Crew', icon: '👥' },
+  { id: 'shop', label: 'Shop', icon: '🛒' },
+  { id: 'finance', label: 'Bank', icon: '🏦' },
+  { id: 'stats', label: 'Stats', icon: '📊' },
+  { id: 'help', label: 'Help', icon: '❔' },
+] as const;
+
+export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: { onTabChange: (tab: string) => void }, badges: Record<string, boolean> = {}): void {
   navEl.innerHTML = '';
-  // Home link
   const homeLink = document.createElement('a');
   homeLink.href = '/';
   homeLink.className = 'nav-home-link';
   homeLink.textContent = 'DRUG WARZ';
   navEl.appendChild(homeLink);
-  for (const tab of tabs) {
+  for (const tab of GAME_TABS) {
     const btn = document.createElement('button');
     btn.className = `nav-btn ${tab.id === activeTab ? 'active' : ''}`;
-    btn.textContent = tab.label;
+    btn.dataset.tab = tab.id;
+    btn.setAttribute('aria-label', tab.label);
+    btn.innerHTML = `<span class="nav-icon" aria-hidden="true">${tab.icon}</span><span class="nav-label">${tab.label}</span>${badges[tab.id] ? '<span class="nav-badge"></span>' : ''}`;
     btn.addEventListener('click', () => handlers.onTabChange(tab.id));
     navEl.appendChild(btn);
   }
 }
 
-// ---- Market Tab (Bloomberg Terminal Style) ----
+// ---- Market ----
+/** Cheap/pricey chip vs the drug's world average */
+function priceSignalChip(drugId: string, price: number): string {
+  const z = getPriceSignal(drugId, price);
+  if (z <= -1) return '<span class="deal-chip cheap" title="Well below the world average">CHEAP</span>';
+  if (z <= -0.5) return '<span class="deal-chip low" title="Below the world average">LOW</span>';
+  if (z >= 1) return '<span class="deal-chip pricey" title="Well above the world average">PRICEY</span>';
+  if (z >= 0.5) return '<span class="deal-chip high" title="Above the world average">HIGH</span>';
+  return '';
+}
+
+function purityColor(purity: number): string {
+  return purity >= 70 ? 'var(--green)' : purity >= 50 ? 'var(--yellow)' : 'var(--red)';
+}
+
+/** Max you can buy right now, after territory discount */
+export function getMaxBuy(state: GameState, drugId: string): number {
+  const price = state.prices[drugId] || 0;
+  if (price <= 0) return 0;
+  const unit = price * getTerritoryDiscount(state, state.location.id);
+  return Math.max(0, Math.min(getInventorySpace(state), Math.floor(state.cash / unit)));
+}
+
 export function renderMarket(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
-  // Build message log from eventsLog (most recent first, last 8)
-  const recentLogs = (state.eventsLog || []).slice(-8).reverse();
-  let logHtml = '';
-  if (recentLogs.length > 0) {
-    const items = recentLogs.map(e => `<div class="msg-log-item"><span class="msg-log-day">Day ${e.day}</span> ${e.event}${e.cashLost ? ` — lost $${e.cashLost.toLocaleString()}` : ''}${e.healthLost ? ` — ${e.healthLost} HP` : ''}</div>`).join('');
-    logHtml = `<div class="msg-log">${items}</div>`;
-  }
+  const recentLogs = (state.eventsLog || []).slice(-6).reverse();
+  const logHtml = recentLogs.length > 0
+    ? `<details class="msg-log"><summary>Recent: Day ${recentLogs[0].day} — ${recentLogs[0].event}</summary>${recentLogs.slice(1).map(e => `<div class="msg-log-item"><span class="msg-log-day">Day ${e.day}</span> ${e.event}${e.cashLost ? ` — lost ${money(e.cashLost)}` : ''}</div>`).join('')}</details>`
+    : '';
 
-  // Sort drugs based on current sort key
   const sortedDrugs = [...DRUGS].sort((a, b) => {
     let cmp = 0;
     switch (_marketSortKey) {
-      case 'price':
-        cmp = (state.prices[a.id] || 0) - (state.prices[b.id] || 0);
-        break;
-      case 'range': {
-        const rangeA = a.maxPrice - a.minPrice;
-        const rangeB = b.maxPrice - b.minPrice;
-        cmp = rangeA - rangeB;
-        break;
-      }
-      case 'purity':
-        cmp = (state.purity?.[a.id] || 0) - (state.purity?.[b.id] || 0);
-        break;
-      default: // name
-        cmp = a.name.localeCompare(b.name);
+      case 'price': cmp = (state.prices[a.id] || 0) - (state.prices[b.id] || 0); break;
+      case 'range': cmp = getPriceSignal(a.id, state.prices[a.id]) - getPriceSignal(b.id, state.prices[b.id]); break;
+      case 'purity': cmp = (state.purity?.[a.id] || 0) - (state.purity?.[b.id] || 0); break;
+      default: cmp = a.name.localeCompare(b.name);
     }
     return _marketSortDir === 'desc' ? -cmp : cmp;
   });
+  // What you're holding floats to the top
+  sortedDrugs.sort((a, b) => Number((state.inventory[b.id] || 0) > 0) - Number((state.inventory[a.id] || 0) > 0));
 
   let rows = '';
   for (const drug of sortedDrugs) {
     const price = state.prices[drug.id];
     const owned = state.inventory[drug.id] || 0;
-    const history = state.priceHistory[drug.id] || [];
+    const history = state.priceHistory?.[drug.id] || [];
     const { change, pct } = getPriceChange(state, drug.id);
-    const { high, low } = getSessionHighLow(state, drug.id);
     const purity = state.purity?.[drug.id];
+    const maxBuy = getMaxBuy(state, drug.id);
 
     let priceClass = 'price-stable', arrow = '';
     if (history.length > 0) {
-      if (change > 0) { priceClass = 'price-up'; arrow = ' ▲'; }
-      else if (change < 0) { priceClass = 'price-down'; arrow = ' ▼'; }
+      if (change > 0) { priceClass = 'price-up'; arrow = '▲'; }
+      else if (change < 0) { priceClass = 'price-down'; arrow = '▼'; }
     }
-    const isExtreme = drug.category === 'extreme' ? 'drug-extreme' : '';
-    const spark = sparklineSVG([...history, price]);
-    const territoryDiscount = state.territories?.[state.location.id]?.discount ?? 1;
-    const maxBuy = price > 0
-      ? Math.min(getInventorySpace(state), Math.floor(state.cash / (price * territoryDiscount)))
-      : 0;
+    const changeHtml = history.length > 0 && change !== 0
+      ? `<span class="bloomberg-change ${change >= 0 ? 'change-up' : 'change-down'}" title="vs. your last visit">${arrow} ${Math.abs(pct).toFixed(0)}%</span>`
+      : '<span class="bloomberg-change change-new" title="No earlier price here">new</span>';
 
-    // Price change display (vs. previous day)
-    const changeSign = change >= 0 ? '+' : '';
-    const changeHtml = history.length > 0
-      ? `<div class="bloomberg-change ${change >= 0 ? 'change-up' : 'change-down'}">${changeSign}${money(change)} (${changeSign}${pct.toFixed(1)}%) <span class="change-label">vs prev</span></div>`
-      : '';
-
-    // Session range
-    const rangeHtml = `<div class="bloomberg-range"><span class="range-label">H:</span>${money(high)} <span class="range-label">L:</span>${money(low)}</div>`;
-
-    // Purity display with color coding
-    let purityColor = 'var(--red)';
-    if (purity >= 70) purityColor = 'var(--green)';
-    else if (purity >= 50) purityColor = 'var(--yellow)';
-    const purityHtml = purity ? `<span class="drug-purity" style="color:${purityColor}" title="Purity affects sell price">${purity}% pure</span>` : '';
-
-    // Position info (if owned)
-    let positionHtml = '';
-    let nameColorStyle = '';
-    let mobilePnlHtml = '';
+    let positionHtml = '<span class="pos-empty">—</span>';
     if (owned > 0) {
       const avgCost = getAvgCost(state, drug.id);
-      const marketVal = owned * price;
-      const costVal = avgCost * owned;
-      const pnl = marketVal - costVal;
-      const pnlPct = costVal > 0 ? (pnl / costVal) * 100 : 0;
-      const pnlClass = pnl >= 0 ? 'pnl-profit' : 'pnl-loss';
-      // Color drug name by position: green if profitable, red if underwater
-      nameColorStyle = pnl >= 0 ? 'color:var(--green);' : 'color:var(--red);';
+      const sellValue = price * owned * purityMultiplier(getStockPurity(state, drug.id));
+      const pnl = sellValue - avgCost * owned;
+      const pnlPct = avgCost > 0 ? (pnl / (avgCost * owned)) * 100 : 0;
       positionHtml = `
         <div class="bloomberg-position">
-          <span class="pos-qty">${owned}</span>
-          <span class="pos-avg">Avg: ${money(Math.round(avgCost))}</span>
-          <span class="pos-pnl ${pnlClass}">${pnl >= 0 ? '+' : ''}${money(Math.round(pnl))} (${pnl >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)</span>
+          <span class="pos-qty">${owned} held <span class="pos-purity" style="color:${purityColor(getStockPurity(state, drug.id))}">${getStockPurity(state, drug.id)}%</span></span>
+          ${avgCost > 0 ? `<span class="pos-pnl ${pnl >= 0 ? 'pnl-profit' : 'pnl-loss'}">${pnl >= 0 ? '+' : ''}${moneyShort(pnl)} (${pnl >= 0 ? '+' : ''}${pnlPct.toFixed(0)}%)</span>` : ''}
         </div>`;
-      // Compact P&L for mobile (visible when position column is hidden)
-      mobilePnlHtml = `<span class="mobile-pnl ${pnlClass}">${pnl >= 0 ? '+' : ''}${money(Math.round(pnl))}</span>`;
     }
 
     rows += `
-      <tr class="${isExtreme}" data-drug="${drug.id}">
-        <td>
+      <tr class="${drug.category === 'extreme' ? 'drug-extreme' : ''}${owned > 0 ? ' held' : ''}" data-drug="${drug.id}">
+        <td class="col-drug">
           <div class="drug-name">
             <span class="drug-emoji">${drug.emoji}</span>
             <div class="drug-label">
-              <span${nameColorStyle ? ` style="${nameColorStyle}"` : ''}>${drug.name}</span>
-              <span class="drug-category">${drug.category} ${purityHtml}</span>
+              <span>${drug.name} ${priceSignalChip(drug.id, price)}</span>
+              <span class="drug-category">${drug.category}${purity ? ` · <span class="drug-purity" style="color:${purityColor(purity)}" title="Street purity here">${purity}% pure</span>` : ''}</span>
             </div>
           </div>
         </td>
-        <td>
+        <td class="col-price">
           <div class="bloomberg-price-cell">
-            <span class="price ${priceClass}">${money(price)}${arrow}</span>
+            <span class="price ${priceClass}">${money(price)}</span>
             ${changeHtml}
-            ${mobilePnlHtml}
           </div>
         </td>
-        <td>
-          <div class="bloomberg-trend">
-            ${rangeHtml}
-            ${spark}
-          </div>
-        </td>
-        <td>${positionHtml || '<span class="pos-empty">-</span>'}</td>
-        <td>
+        <td class="col-trend">${sparklineSVG([...history, price])}</td>
+        <td class="col-position">${positionHtml}</td>
+        <td class="col-trade">
           <div class="drug-actions">
-            <button class="btn btn-small qty-btn" data-action="dec" data-drug="${drug.id}">−</button>
-            <input type="number" inputmode="numeric" class="qty-input" id="qty-${drug.id}" value="1" min="1" max="${Math.max(maxBuy, owned)}" data-price="${price}" data-owned="${owned}" data-maxbuy="${maxBuy}">
-            <button class="btn btn-small qty-btn" data-action="inc" data-drug="${drug.id}">+</button>
-            <div class="qty-presets">
-              <button class="btn btn-small btn-preset" data-action="sethalf" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>Half</button>
-              <button class="btn btn-small btn-preset" data-action="setmax" data-drug="${drug.id}" ${maxBuy <= 0 && owned <= 0 ? 'disabled' : ''}>MAX</button>
-            </div>
             <button class="btn btn-small btn-success" data-action="buy" data-drug="${drug.id}" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
             <button class="btn btn-small btn-danger" data-action="sell" data-drug="${drug.id}" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
           </div>
-          <div class="trade-preview" id="preview-${drug.id}"></div>
         </td>
       </tr>`;
   }
 
-  const territoryHere = state.territories?.[state.location.id];
-  const territoryBadge = territoryHere ? ' &nbsp;|&nbsp; <span class="territory-badge">🏴 Territory -10% buys</span>' : '';
+  const discount = getTerritoryDiscount(state, state.location.id);
+  const territoryBadge = discount < 1 ? `<span class="territory-badge">🏴 Your turf: -${Math.round((1 - discount) * 100)}% buys</span>` : '';
+  const sortLabel = (key: typeof _marketSortKey, label: string) =>
+    `<th class="sortable${_marketSortKey === key ? ' sorted' : ''}" data-sort="${key}">${label}${_marketSortKey === key ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
 
   container.innerHTML = `
     ${logHtml}
     <div class="market-bar">
       <div class="inventory-stats">
-        Carrying: ${getInventoryCount(state)}/${state.inventorySize} &nbsp;|&nbsp; Value: ${money(getInventoryValue(state))}${territoryBadge}
+        🎒 ${getInventoryCount(state)}/${state.inventorySize} · ${moneyShort(getInventoryValue(state))} ${territoryBadge}
       </div>
       <div class="market-bar-actions">
-        <button class="btn btn-small btn-pin${_columnPinned ? ' active' : ''}" id="btn-pin-cols" title="Pin columns for horizontal scrolling">📌</button>
-        <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight. Advances 1 day, refreshes prices.">🌙 Stay</button>
+        <button class="btn btn-small" id="btn-stay-night" title="Stay in ${state.location.name} overnight: lay low (extra heat cooling), prices drift.">🌙 Lay low</button>
       </div>
     </div>
-    <div class="market-table-wrapper${_columnPinned ? ' pinned' : ''}">
-    <table class="market-table bloomberg${_columnPinned ? ' pinned' : ''}">
+    <div class="market-table-wrapper">
+    <table class="market-table bloomberg">
       <thead><tr>
-        <th class="sortable${_marketSortKey === 'name' ? ' sorted' : ''}" data-sort="name">Drug${_marketSortKey === 'name' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
-        <th class="sortable${_marketSortKey === 'price' ? ' sorted' : ''}" data-sort="price">Price${_marketSortKey === 'price' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
-        <th class="sortable${_marketSortKey === 'range' ? ' sorted' : ''}" data-sort="range">Range${_marketSortKey === 'range' ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
-        <th>Position</th>
-        <th class="sortable${_marketSortKey === 'purity' ? ' sorted' : ''}" data-sort="purity">Trade${_marketSortKey === 'purity' ? ` (Purity ${_marketSortDir === 'asc' ? '▲' : '▼'})` : ''}</th>
+        ${sortLabel('name', 'Drug')}
+        ${sortLabel('price', 'Price')}
+        ${sortLabel('range', 'Trend')}
+        <th>Holding</th>
+        <th></th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>
     </div>
+    <p class="market-hint">Tap a drug to trade. <span class="deal-chip cheap">CHEAP</span>/<span class="deal-chip pricey">PRICEY</span> compare with the world average. Prices remember where they were — a cheap market tends to stay cheap for a few days.</p>
   `;
 
-  // Stay the night button
-  container.querySelector('#btn-stay-night')!.addEventListener('click', () => {
-    if (handlers.onStayNight) handlers.onStayNight();
-  }, { signal });
+  container.querySelector('#btn-stay-night')!.addEventListener('click', () => handlers.onStayNight?.(), { signal });
 
-  // Pin columns toggle
-  container.querySelector('#btn-pin-cols')!.addEventListener('click', () => {
-    _columnPinned = !_columnPinned;
-    renderMarket(container, state, handlers);
-  }, { signal });
-
-  // Sort header clicks
   container.querySelectorAll<HTMLElement>('[data-sort]').forEach(th => {
     th.addEventListener('click', () => {
       const key = th.dataset.sort as typeof _marketSortKey;
-      if (_marketSortKey === key) {
-        _marketSortDir = _marketSortDir === 'asc' ? 'desc' : 'asc';
-      } else {
-        _marketSortKey = key;
-        _marketSortDir = key === 'name' ? 'asc' : 'desc'; // default: name A-Z, numbers high-to-low
-      }
+      if (_marketSortKey === key) _marketSortDir = _marketSortDir === 'asc' ? 'desc' : 'asc';
+      else { _marketSortKey = key; _marketSortDir = key === 'name' ? 'asc' : 'desc'; }
       renderMarket(container, state, handlers);
     }, { signal });
   });
 
-  // Live trade preview on qty input changes
-  container.querySelectorAll<HTMLInputElement>('.qty-input').forEach(input => {
-    input.addEventListener('input', () => {
-      const drugId = input.id.replace('qty-', '');
-      const qty = parseInt(input.value) || 0;
-      const price = parseInt(input.dataset.price || '0') || 0;
-      const owned = parseInt(input.dataset.owned || '0') || 0;
-      const preview = container.querySelector(`#preview-${drugId}`);
-      if (preview && qty > 0) {
-        if (owned > 0) {
-          // Sell context: apply purity multiplier
-          const purity = state.cookedPurity?.[drugId] || state.purity?.[drugId] || 50;
-          const purityMult = 0.7 + (purity / 100) * 0.6;
-          const total = Math.round(price * qty * purityMult);
-          const avgCost = getAvgCost(state, drugId);
-          const pnl = total - Math.round(avgCost * qty);
-          const extra = avgCost > 0 ? ` | P&L: ${pnl >= 0 ? '+' : ''}${money(pnl)}` : '';
-          preview.innerHTML = `${qty} × ${money(price)} × ${purityMult.toFixed(2)} = ${money(total)}${extra}`;
-        } else {
-          // Buy context: apply territory discount
-          const discount = state.territories?.[state.location.id]?.discount ?? 1;
-          const total = Math.round(price * qty * discount);
-          const cb = state.costBasis?.[drugId];
-          const curCost = cb ? cb.totalCost : 0;
-          const curQty = cb ? cb.totalQty : 0;
-          const newAvg = Math.round((curCost + total) / (curQty + qty));
-          const extra = ` | Avg: ${money(newAvg)}`;
-          const discountLabel = discount < 1 ? ` <span class="preview-discount">(-${Math.round((1 - discount) * 100)}%)</span>` : '';
-          preview.innerHTML = `${qty} × ${money(price)}${discount < 1 ? ' × ' + discount : ''} = ${money(total)}${extra}${discountLabel}`;
-        }
-      } else if (preview) {
-        preview.textContent = '';
-      }
-    }, { signal });
-  });
-
-  // Event delegation for market table
-  container.querySelector('.market-table')!.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
-    if (!btn) return;
-    const action = btn.dataset.action;
-    const drugId = btn.dataset.drug;
-    const qtyInput = container.querySelector(`#qty-${drugId}`) as HTMLInputElement;
-
-    if (action === 'inc') {
-      qtyInput.value = String(Math.min(parseInt(qtyInput.value || '0') + 1, parseInt(qtyInput.max) || 9999));
-      qtyInput.dispatchEvent(new Event('input'));
+  container.querySelector('.market-table tbody')!.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const btn = target.closest('[data-action]') as HTMLElement | null;
+    const row = target.closest('tr[data-drug]') as HTMLElement | null;
+    if (!row) return;
+    const drugId = row.dataset.drug!;
+    if (btn) {
+      if ((btn as HTMLButtonElement).disabled) return;
+      handlers.onOpenTrade?.(drugId, btn.dataset.action);
       return;
     }
-    if (action === 'dec') {
-      qtyInput.value = String(Math.max(parseInt(qtyInput.value || '2') - 1, 1));
-      qtyInput.dispatchEvent(new Event('input'));
-      return;
-    }
-    if (action === 'sethalf') {
-      const ownedQty = state.inventory[drugId!] || 0;
-      if (ownedQty > 0) {
-        qtyInput.value = String(Math.max(1, Math.floor(ownedQty / 2)));
-      } else {
-        const p = state.prices[drugId!];
-        const disc = state.territories?.[state.location.id]?.discount ?? 1;
-        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / (p * disc)));
-        qtyInput.value = String(maxQty > 0 ? Math.max(1, Math.floor(maxQty / 2)) : 0);
-      }
-      qtyInput.dispatchEvent(new Event('input'));
-      return;
-    }
-    if (action === 'setmax') {
-      const owned = state.inventory[drugId!] || 0;
-      if (owned > 0) {
-        qtyInput.value = String(owned);
-      } else {
-        const p = state.prices[drugId!];
-        const disc = state.territories?.[state.location.id]?.discount ?? 1;
-        const maxQty = Math.min(getInventorySpace(state), Math.floor(state.cash / (p * disc)));
-        qtyInput.value = String(maxQty > 0 ? maxQty : 0);
-      }
-      qtyInput.dispatchEvent(new Event('input'));
-      return;
-    }
-
-    let qty = parseInt(qtyInput?.value) || 1;
-    if (action === 'buy') {
-      handlers.onBuy(drugId, qty);
-    } else if (action === 'sell') {
-      handlers.onSell(drugId, qty);
-    }
+    // Tapping the row opens the sheet on whichever side makes sense
+    const side = (state.inventory[drugId] || 0) > 0 ? 'sell' : 'buy';
+    if (side === 'buy' && getMaxBuy(state, drugId) <= 0) return;
+    handlers.onOpenTrade?.(drugId, side);
   }, { signal });
+}
+
+// ---- Trade Sheet ----
+/** Bottom-sheet trade ticket: slider, presets, live preview, one big confirm */
+export function renderTradeSheet(modal: HTMLElement, state: GameState, drugId: string, initialSide: 'buy' | 'sell', handlers: { onConfirm: (side: 'buy' | 'sell', qty: number) => void; onClose: () => void }): void {
+  const drug = getDrugById(drugId)!;
+  const price = state.prices[drugId];
+  const owned = state.inventory[drugId] || 0;
+  const maxBuy = getMaxBuy(state, drugId);
+  const discount = getTerritoryDiscount(state, state.location.id);
+  let side: 'buy' | 'sell' = initialSide === 'sell' && owned > 0 ? 'sell' : maxBuy > 0 ? 'buy' : 'sell';
+  let qty = 0;
+  const maxFor = () => (side === 'buy' ? maxBuy : owned);
+
+  const previewHtml = (): string => {
+    const avgCost = getAvgCost(state, drugId);
+    if (side === 'buy') {
+      const total = Math.round(price * qty * discount);
+      const curQty = state.costBasis?.[drugId]?.totalQty || 0;
+      const curCost = state.costBasis?.[drugId]?.totalCost || 0;
+      const newAvg = qty > 0 ? Math.round((curCost + total) / (curQty + qty)) : 0;
+      const purity = state.purity?.[drugId] ?? 50;
+      return `
+        <div class="ts-line"><span>Cost</span><b>${money(total)}</b></div>
+        ${discount < 1 ? `<div class="ts-line"><span>Turf discount</span><b class="pnl-profit">-${Math.round((1 - discount) * 100)}%</b></div>` : ''}
+        <div class="ts-line"><span>Street purity</span><b style="color:${purityColor(purity)}">${purity}% · sells at ${purityMultiplier(purity).toFixed(2)}x</b></div>
+        ${qty > 0 && owned > 0 ? `<div class="ts-line"><span>New avg cost</span><b>${money(newAvg)}</b></div>` : ''}
+        <div class="ts-line"><span>Cash after</span><b>${money(state.cash - total)}</b></div>`;
+    }
+    const purity = getStockPurity(state, drugId);
+    const total = Math.round(price * qty * purityMultiplier(purity));
+    const pnl = total - Math.round(avgCost * qty);
+    return `
+      <div class="ts-line"><span>You get</span><b>${money(total)}</b></div>
+      <div class="ts-line"><span>Your purity</span><b style="color:${purityColor(purity)}">${purity}% · ${purityMultiplier(purity).toFixed(2)}x</b></div>
+      ${avgCost > 0 && qty > 0 ? `<div class="ts-line"><span>Profit</span><b class="${pnl >= 0 ? 'pnl-profit' : 'pnl-loss'}">${pnl >= 0 ? '+' : ''}${money(pnl)}</b></div>` : ''}`;
+  };
+
+  /** Update numbers without rebuilding the inputs (keeps slider drags and typing smooth) */
+  const refresh = (source?: HTMLElement) => {
+    qty = Math.max(0, Math.min(maxFor(), Math.floor(qty) || 0));
+    const input = modal.querySelector('#ts-qty') as HTMLInputElement;
+    const slider = modal.querySelector('#ts-slider') as HTMLInputElement;
+    if (input && input !== source) input.value = String(qty);
+    if (slider && slider !== source) slider.value = String(qty);
+    modal.querySelector('#ts-preview')!.innerHTML = previewHtml();
+    const confirm = modal.querySelector('#ts-confirm') as HTMLButtonElement;
+    confirm.disabled = qty <= 0;
+    confirm.textContent = `${side === 'buy' ? 'Buy' : 'Sell'} ${qty.toLocaleString()}`;
+  };
+
+  const draw = () => {
+    const max = maxFor();
+    const presets: [string, number][] = side === 'buy'
+      ? [['1', 1], ['¼', Math.floor(max / 4)], ['½', Math.floor(max / 2)], ['Max', max]]
+      : [['1', 1], ['½', Math.floor(max / 2)], ['All', max]];
+    modal.className = 'event-modal trade-sheet';
+    modal.innerHTML = `
+      <div class="ts-header">
+        <div class="ts-drug">${drug.emoji} <b>${drug.name}</b> ${priceSignalChip(drugId, price)}</div>
+        <div class="ts-price">${money(price)}</div>
+      </div>
+      <div class="ts-sub">Holding ${owned} · Space ${getInventorySpace(state)} · Cash ${money(state.cash)}</div>
+      <div class="ts-tabs" role="tablist">
+        <button class="ts-tab ${side === 'buy' ? 'active buy' : ''}" data-side="buy" role="tab" ${maxBuy <= 0 ? 'disabled' : ''}>Buy</button>
+        <button class="ts-tab ${side === 'sell' ? 'active sell' : ''}" data-side="sell" role="tab" ${owned <= 0 ? 'disabled' : ''}>Sell</button>
+      </div>
+      <div class="ts-qty">
+        <button class="btn qty-btn" data-step="-1" aria-label="Less">−</button>
+        <input type="number" inputmode="numeric" class="qty-input ts-input" id="ts-qty" min="0" max="${max}" aria-label="Quantity">
+        <button class="btn qty-btn" data-step="1" aria-label="More">+</button>
+      </div>
+      <input type="range" class="ts-slider" id="ts-slider" min="0" max="${max}" ${max <= 0 ? 'disabled' : ''} aria-label="Quantity slider">
+      <div class="ts-presets">${presets.map(([label, v]) => `<button class="btn btn-small btn-preset" data-set="${v}">${label}</button>`).join('')}</div>
+      <div class="ts-preview" id="ts-preview"></div>
+      <div class="ts-actions">
+        <button class="btn" id="ts-cancel">Cancel</button>
+        <button class="btn ${side === 'buy' ? 'btn-success' : 'btn-danger'} ts-confirm" id="ts-confirm"></button>
+      </div>
+    `;
+    refresh();
+  };
+
+  qty = maxFor();
+  draw();
+
+  modal.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    const tab = t.closest('[data-side]') as HTMLButtonElement | null;
+    if (tab) { if (!tab.disabled) { side = tab.dataset.side as 'buy' | 'sell'; qty = maxFor(); draw(); } return; }
+    const step = t.closest('[data-step]') as HTMLElement | null;
+    if (step) { qty += parseInt(step.dataset.step!); refresh(); return; }
+    const set = t.closest('[data-set]') as HTMLElement | null;
+    if (set) { qty = parseInt(set.dataset.set!); refresh(); return; }
+    if (t.closest('#ts-cancel')) { handlers.onClose(); return; }
+    if (t.closest('#ts-confirm') && qty > 0) handlers.onConfirm(side, qty);
+  };
+  modal.oninput = (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.id === 'ts-slider' || t.id === 'ts-qty') { qty = parseInt(t.value) || 0; refresh(t); }
+  };
 }
 
 // ---- Inventory Tab (Portfolio Analytics) ----
@@ -602,13 +608,27 @@ export function renderTravel(container: HTMLElement, state: GameState, handlers:
       const costLabel = travelCost > 0 ? `<div style="margin-top:4px;font-size:0.75rem;color:var(--yellow);">Travel: ${money(travelCost)}</div>` : '';
       const dangerDots = '●'.repeat(Math.min(loc.dangerLevel, 10));
       const emptyDots = '○'.repeat(Math.max(10 - loc.dangerLevel, 0));
+      const badges: string[] = [];
+      const territory = getTerritoryLevel(state, loc.id);
+      if (territory) badges.push(`<span class="loc-badge yours">🏴 ${territory.name}</span>`);
+      for (const d of NPC_DEALERS.filter(n => n.location === loc.id)) {
+        const st = state.dealers[d.id]?.status;
+        if (st === 'allied') badges.push(`<span class="loc-badge ally">🤝 ${d.name}</span>`);
+        else if (st === 'hostile') badges.push(`<span class="loc-badge hostile">⚔️ ${d.name}</span>`);
+        else if (st === 'neutral') badges.push(`<span class="loc-badge plug">${d.emoji} ${d.name}</span>`);
+      }
+      const crew = state.teammates.filter(t => t.location === loc.id && t.status !== 'fled').length;
+      if (crew > 0) badges.push(`<span class="loc-badge crew">👥 ${crew}</span>`);
+      const lastSeen = state.markets?.[loc.id];
+      if (lastSeen && !isCurrent) badges.push(`<span class="loc-badge seen">seen day ${lastSeen.day}</span>`);
 
       html += `
-        <div class="location-card ${isCurrent ? 'current' : ''}" data-loc="${loc.id}" style="--card-color:${loc.color};">
+        <div class="location-card ${isCurrent ? 'current' : ''}" data-loc="${loc.id}" style="--card-color:${loc.color};" ${isCurrent ? '' : 'role="button" tabindex="0"'}>
           <div class="location-name">${loc.name}</div>
           <div class="location-desc">${loc.description}</div>
           <div class="location-danger">Danger: <span class="danger-dots">${dangerDots}</span>${emptyDots}</div>
           ${costLabel}
+          ${badges.length ? `<div class="loc-badges">${badges.join('')}</div>` : ''}
         </div>`;
     }
     html += '</div>';
@@ -618,6 +638,7 @@ export function renderTravel(container: HTMLElement, state: GameState, handlers:
 
   container.querySelectorAll<HTMLElement>('.location-card:not(.current)').forEach(card => {
     card.addEventListener('click', () => handlers.onTravel(card.dataset.loc));
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handlers.onTravel(card.dataset.loc); } });
   });
 }
 
@@ -880,7 +901,7 @@ export function renderTeammates(container: HTMLElement, state: GameState, handle
           <div>
             <div class="shop-item-name">${pt.name}</div>
             <div class="shop-item-desc">${pt.description}</div>
-            <div class="shop-item-stats">Speed: ${Math.round(pt.sellSpeed * 100)}% | Loyalty: ${Math.round(pt.loyalty * 100)}% | Daily: ${money(pt.dailyPay)}</div>
+            <div class="shop-item-stats">Sells ${Math.round(pt.sellSpeed * 100)}%/day · Loyalty ${Math.round(pt.loyalty * 100)}% · Bust ${Math.round(pt.bustChance * 100)}%/day · ${money(pt.dailyPay)}/day</div>
           </div>
         </div>
         <button class="btn btn-small btn-primary" data-hire="${pt.id}" ${pt.hireCost > state.cash ? 'disabled' : ''}>${money(pt.hireCost)}</button>
@@ -904,6 +925,12 @@ export function renderTeammates(container: HTMLElement, state: GameState, handle
       const tmCityName = tmCity?.name || tm.location;
       const isRemote = tm.location !== state.location.id;
       const transitInfo = tm.transitDays ? ` | 📦 In transit (${tm.transitDays}d)` : '';
+      const risk = getFlightRisk(tm);
+      const riskLabel = risk <= 0 ? '' : risk < 0.03 ? 'low' : risk < 0.08 ? 'medium' : 'high';
+      const riskHtml = riskLabel
+        ? `<div class="flight-risk ${riskLabel}">💰 ${money(tm.earnings)} uncollected · flight risk ${riskLabel} (${(risk * 100).toFixed(1)}%/day)</div>`
+        : '';
+      const unpaidHtml = (tm.unpaidDays || 0) > 0 ? `<div class="flight-risk high">Unpaid ${tm.unpaidDays} day${tm.unpaidDays === 1 ? '' : 's'} — they're getting restless</div>` : '';
       const locationBadge = isRemote
         ? `<span style="color:var(--orange);font-size:0.75rem;"> 📍${tmCityName}</span>`
         : `<span style="color:var(--text-muted);font-size:0.75rem;"> 📍${tmCityName}</span>`;
@@ -913,7 +940,8 @@ export function renderTeammates(container: HTMLElement, state: GameState, handle
             <span style="font-size:1.3rem;">${pt?.emoji || '👤'}</span>
             <div>
               <div class="shop-item-name">${tm.name} <span style="color:${statusColors[tm.status]};font-size:0.8rem;">[${tm.status}]</span>${locationBadge}</div>
-              <div class="shop-item-stats">${tm.status === 'working' ? `Selling: ${drugName} (${tm.drugQty} left) | Earned: ${money(tm.earnings)}${transitInfo}` : tm.status === 'idle' ? `Waiting for product${transitInfo}` : fledInfo}</div>
+              <div class="shop-item-stats">${tm.status === 'working' ? `Selling: ${drugName} (${tm.drugQty} left)${transitInfo}` : tm.status === 'idle' ? `Waiting for product${transitInfo}` : fledInfo}${tm.tenure ? ` · ${tm.tenure}d on crew` : ''}</div>
+              ${riskHtml}${unpaidHtml}
             </div>
           </div>
           <div style="display:flex;gap:4px;">
@@ -930,19 +958,20 @@ export function renderTeammates(container: HTMLElement, state: GameState, handle
   const hasCollectable = state.teammates.some(p => p.earnings > 0);
 
   container.innerHTML = `
+    <p class="tab-intro">Crew sell product while you travel. Their cash sits with them until you collect — the bigger the pile, the more tempting it is to run. Loyalty grows the longer they stay on payroll.</p>
     <div class="shop-section">
-      <h3>Hire Teammates</h3>
-      <div class="shop-grid">${hireRows}</div>
-    </div>
-    <div class="shop-section">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-md);padding-bottom:var(--space-sm);border-bottom:1px solid var(--border);">
-        <h3 style="margin:0;border:0;padding:0;">Your Teammates (${state.teammates.length})</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:var(--space-md);padding-bottom:var(--space-sm);border-bottom:1px solid var(--border);">
+        <h3 style="margin:0;border:0;padding:0;">Your Crew (${state.teammates.length})</h3>
         <div style="display:flex;gap:6px;">
           ${hasCollectable ? `<button class="btn btn-small btn-success" id="btn-collect-all">Collect All</button>` : ''}
           <button class="btn btn-small btn-primary" id="btn-auto-assign" ${!hasIdleTeammates || !hasInventory ? 'disabled' : ''}>Auto-Assign</button>
         </div>
       </div>
       <div class="shop-grid">${teammateRows}</div>
+    </div>
+    <div class="shop-section">
+      <h3>Hire Crew</h3>
+      <div class="shop-grid">${hireRows}</div>
     </div>
   `;
 
@@ -969,109 +998,139 @@ export function renderTeammates(container: HTMLElement, state: GameState, handle
 }
 
 // ---- Plugs Tab ----
+const STATUS_LABEL: Record<string, string> = { neutral: 'Neutral', allied: 'Allied', hostile: 'At war', defeated: 'Yours' };
+
+function trustMeter(trust: number): string {
+  return `
+    <div class="trust">
+      <div class="trust-bar"><div style="width:${trust}%"></div><span class="trust-mark" style="left:${PLUG_BUYOUT_TRUST}%"></span></div>
+      <span class="trust-label">Trust ${trust}/100${trust < PLUG_BUYOUT_TRUST ? ` · buyout at ${PLUG_BUYOUT_TRUST}` : ' · buyout ready'}</span>
+    </div>`;
+}
+
 export function renderDealers(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const signal = freshSignal();
-  const currentLocId = state.location.id;
-  const localDealers = NPC_DEALERS.filter(d => d.location === currentLocId);
-  const otherDealers = NPC_DEALERS.filter(d => d.location !== currentLocId);
+  const here = state.location.id;
 
-  let localHtml = '';
-  if (localDealers.length === 0) {
-    localHtml = '<div class="inventory-empty">No major plugs operate in this city.</div>';
-  } else {
-    for (const dealer of localDealers) {
-      const rel = state.dealers[dealer.id] || { status: 'neutral' };
-      const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)', defeated: 'var(--purple)' };
-      const drug = DRUGS.find(d => d.id === dealer.specialDrug);
-      const isDefeated = rel.status === 'defeated';
-      const territoryInfo = state.territories?.[dealer.location];
-      const statusLabel = isDefeated ? 'TERRITORY YOURS' : rel.status;
-      const confrontLabel = rel.status === 'hostile' ? 'Attack' : 'Confront';
-      const showConfront = rel.status !== 'allied' && rel.status !== 'defeated';
-      localHtml += `
-        <div class="shop-item">
-          <div class="shop-item-info">
-            <span style="font-size:1.5rem;">${dealer.emoji}</span>
-            <div>
-              <div class="shop-item-name">${dealer.name} <span style="color:${statusColors[rel.status]};font-size:0.8rem;">[${statusLabel}]</span></div>
-              <div class="shop-item-desc">${isDefeated ? (dealer.dialogues?.defeated || 'Their operation is finished.') : dealer.personality}</div>
-              <div class="shop-item-stats">Specialty: ${drug?.emoji || ''} ${drug?.name || dealer.specialDrug} | Discount: ${Math.round((1 - dealer.bulkDiscount) * 100)}%${territoryInfo ? ' | 🏴 10% territory discount on all buys' : ''}</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button class="btn btn-small" data-dealer-approach="${dealer.id}">Talk</button>
-            ${rel.status === 'neutral' ? `<button class="btn btn-small btn-primary" data-dealer-tribute="${dealer.id}" ${dealer.tributeCost > state.cash ? 'disabled' : ''}>Tribute ${money(dealer.tributeCost)}</button>` : ''}
-            ${rel.status === 'allied' ? `<button class="btn btn-small btn-success" data-dealer-bulk="${dealer.id}">Bulk Deal</button>` : ''}
-            ${rel.status === 'allied' && !state.consignments.some(c => c.dealerId === dealer.id) ? `<button class="btn btn-small btn-warning" data-dealer-consign="${dealer.id}">Get Fronted</button>` : ''}
-            ${showConfront ? `<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">${confrontLabel}</button>` : ''}
-          </div>
-          ${(() => {
-            const deal = state.consignments.find(c => c.dealerId === dealer.id);
-            if (!deal) return '';
-            const daysLeft = deal.dueDay - state.day;
-            const urgency = daysLeft <= 1 ? 'var(--red)' : daysLeft <= 2 ? 'var(--orange)' : 'var(--text-muted)';
-            return `<div style="margin-top:6px;padding:6px 8px;background:var(--bg-input);border-radius:4px;font-size:0.8rem;">
-              <span style="color:${urgency};">Consignment: owe ${money(deal.dealerCut)} by day ${deal.dueDay} (${daysLeft > 0 ? daysLeft + ' days left' : 'OVERDUE!'})</span>
-              <button class="btn btn-small btn-primary" data-dealer-repay="${dealer.id}" style="margin-left:8px;" ${state.cash < deal.dealerCut ? 'disabled' : ''}>Repay</button>
-            </div>`;
-          })()}
-        </div>`;
-    }
-  }
-
-  let globalHtml = '';
-  for (const dealer of otherDealers) {
-    const rel = state.dealers[dealer.id] || { status: 'neutral' };
-    const statusColors = { neutral: 'var(--text-secondary)', allied: 'var(--green)', hostile: 'var(--red)', defeated: 'var(--purple)' };
-    const loc = LOCATIONS.find(l => l.id === dealer.location);
-    globalHtml += `
-      <div class="shop-item" style="opacity:0.7;">
-        <div class="shop-item-info">
-          <span style="font-size:1.3rem;">${dealer.emoji}</span>
-          <div>
-            <div class="shop-item-name">${dealer.name} <span style="color:${statusColors[rel.status]};font-size:0.8rem;">[${rel.status}]</span></div>
-            <div class="shop-item-stats">Location: ${loc?.name || dealer.location} | Specialty: ${dealer.specialDrug}</div>
-          </div>
-        </div>
+  // ---- Empire summary ----
+  const owned = NPC_DEALERS.filter(d => state.territories?.[d.location]);
+  const income = getTerritoryIncome(state);
+  let empireRows = '';
+  for (const d of owned) {
+    const loc = LOCATIONS.find(l => l.id === d.location)!;
+    const lvl = getTerritoryLevel(state, d.location)!;
+    const next = TERRITORY_LEVELS.find(l => l.level === lvl.level + 1);
+    empireRows += `
+      <div class="empire-row">
+        <div class="empire-city"><b>🏴 ${loc.name}</b><span class="empire-level">Lv ${lvl.level} · ${lvl.name}</span></div>
+        <div class="empire-stats">${money(lvl.incomePerDay)}/day · -${Math.round((1 - lvl.discount) * 100)}% buys${lvl.heat ? ` · +${lvl.heat} heat/day` : ''}</div>
+        ${next
+          ? `<button class="btn btn-small btn-primary" data-territory-upgrade="${d.location}" ${next.upgradeCost > state.cash ? 'disabled' : ''} title="${next.name}: ${money(next.incomePerDay)}/day">Expand ${moneyShort(next.upgradeCost)}</button>`
+          : '<span class="empire-max">MAX</span>'}
       </div>`;
   }
+  const kingpin = isKingpin(state);
+  const empireHtml = `
+    <div class="empire-card ${kingpin ? 'kingpin' : ''}">
+      <div class="empire-head">
+        <div><div class="empire-title">${kingpin ? '👑 Kingpin' : 'Your Territory'}</div><div class="empire-sub">${owned.length}/${NPC_DEALERS.length} plug cities · ${money(income)}/day</div></div>
+        <div class="empire-progress"><div style="width:${(owned.length / NPC_DEALERS.length) * 100}%"></div></div>
+      </div>
+      ${empireRows || `<p class="empire-empty">Take a plug's city — buy them out once they trust you, or beat their crew at their HQ — and it pays you every day. Expand it to grow the income.</p>`}
+    </div>`;
+
+  // ---- Plug cards ----
+  const plugCard = (dealer: typeof NPC_DEALERS[number]): string => {
+    const rel = state.dealers[dealer.id] || { status: 'neutral' as const, lastInteraction: 0 };
+    const drug = DRUGS.find(d => d.id === dealer.specialDrug);
+    const loc = LOCATIONS.find(l => l.id === dealer.location);
+    const isHere = dealer.location === here;
+    const trust = getPlugTrust(state, dealer.id);
+    const deal = state.consignments.find(c => c.dealerId === dealer.id);
+    const status = rel.status;
+    const actions: string[] = [];
+
+    if (isHere) {
+      actions.push(`<button class="btn btn-small" data-dealer-approach="${dealer.id}">Talk</button>`);
+      if (status === 'neutral') {
+        actions.push(`<button class="btn btn-small btn-primary" data-dealer-tribute="${dealer.id}" ${dealer.tributeCost > state.cash ? 'disabled' : ''}>Pay tribute ${moneyShort(dealer.tributeCost)}</button>`);
+        actions.push(`<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">Hit their HQ</button>`);
+      }
+      if (status === 'allied') {
+        actions.push(`<button class="btn btn-small btn-success" data-dealer-bulk="${dealer.id}">Bulk deal</button>`);
+        if (!deal) actions.push(`<button class="btn btn-small btn-warning" data-dealer-consign="${dealer.id}">Get fronted</button>`);
+        actions.push(`<button class="btn btn-small btn-primary" data-dealer-buyout="${dealer.id}" ${trust < PLUG_BUYOUT_TRUST || getBuyoutCost(dealer) > state.cash || !!deal ? 'disabled' : ''} title="${trust < PLUG_BUYOUT_TRUST ? `Needs ${PLUG_BUYOUT_TRUST} trust` : 'Take the city without a fight'}">Buy them out ${moneyShort(getBuyoutCost(dealer))}</button>`);
+        actions.push(`<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}" title="Their crew is caught off guard (weaker), but your other allies lose trust">Betray</button>`);
+      }
+      if (status === 'hostile') {
+        actions.push(`<button class="btn btn-small btn-danger" data-dealer-confront="${dealer.id}">Attack their HQ</button>`);
+      }
+    }
+    // Phone calls work from anywhere
+    if (status === 'hostile') actions.push(`<button class="btn btn-small btn-warning" data-dealer-peace="${dealer.id}" ${getPeaceCost(dealer) > state.cash ? 'disabled' : ''}>Make peace ${moneyShort(getPeaceCost(dealer))}</button>`);
+    if (status === 'allied' && !deal) actions.push(`<button class="btn btn-small" data-dealer-cut="${dealer.id}">Cut ties</button>`);
+
+    let blurb = dealer.personality;
+    if (status === 'defeated') blurb = dealer.dialogues.defeated;
+    else if (status === 'hostile') blurb = `${dealer.dialogues.hostile} Their crew may jump you in ${loc?.name}.`;
+
+    const terms = status === 'allied'
+      ? `Bulk ${drug?.emoji || ''} ${drug?.name} at ${Math.round((1 - getBulkDiscount(state, dealer)) * 100)}% off · 85% pure · quiet sales`
+      : status === 'neutral' ? `Specialty ${drug?.emoji || ''} ${drug?.name} · ally for ${Math.round((1 - dealer.bulkDiscount) * 100)}%+ off bulk` : '';
+
+    const dealHtml = deal ? (() => {
+      const daysLeft = deal.dueDay - state.day;
+      const urgency = daysLeft <= 1 ? 'urgent' : daysLeft <= 2 ? 'soon' : '';
+      return `<div class="front-due ${urgency}">Owe ${money(deal.dealerCut)} by day ${deal.dueDay} (${daysLeft > 0 ? `${daysLeft}d left` : 'OVERDUE'})
+        <button class="btn btn-small btn-primary" data-dealer-repay="${dealer.id}" ${state.cash < deal.dealerCut ? 'disabled' : ''}>Repay</button></div>`;
+    })() : '';
+
+    return `
+      <div class="plug-card status-${status} ${isHere ? 'here' : ''}">
+        <div class="plug-head">
+          <span class="plug-emoji">${dealer.emoji}</span>
+          <div class="plug-id">
+            <div class="plug-name">${dealer.name}</div>
+            <div class="plug-city">📍 ${loc?.name}${isHere ? ' · here' : ''}</div>
+          </div>
+          <span class="status-pill ${status}">${STATUS_LABEL[status]}</span>
+        </div>
+        <div class="plug-blurb">${blurb}</div>
+        ${terms ? `<div class="plug-terms">${terms}</div>` : ''}
+        ${status === 'allied' ? trustMeter(trust) : ''}
+        ${dealHtml}
+        ${actions.length ? `<div class="plug-actions">${actions.join('')}</div>` : ''}
+      </div>`;
+  };
+
+  const local = NPC_DEALERS.filter(d => d.location === here && state.dealers[d.id]?.status !== 'defeated');
+  const others = NPC_DEALERS.filter(d => d.location !== here && state.dealers[d.id]?.status !== 'defeated')
+    .sort((a, b) => ['allied', 'hostile', 'neutral'].indexOf(state.dealers[a.id].status) - ['allied', 'hostile', 'neutral'].indexOf(state.dealers[b.id].status));
 
   container.innerHTML = `
+    ${empireHtml}
+    ${local.length ? `<div class="shop-section"><h3>In ${state.location.name}</h3><div class="plug-grid">${local.map(plugCard).join('')}</div></div>` : ''}
     <div class="shop-section">
-      <h3>Plugs in ${state.location.name}</h3>
-      <div class="shop-grid">${localHtml}</div>
-    </div>
-    <div class="shop-section">
-      <h3>Known Plugs Worldwide</h3>
-      <div class="shop-grid">${globalHtml}</div>
+      <h3>Plugs worldwide</h3>
+      <p class="tab-intro">Pay tribute to ally. Allies sell bulk at a discount and front you product; big buys and on-time repayments build trust. At ${PLUG_BUYOUT_TRUST} trust you can buy them out and the city is yours. Or skip the pleasantries and hit their HQ.</p>
+      <div class="plug-grid">${others.map(plugCard).join('')}</div>
     </div>
   `;
 
   container.addEventListener('click', (e) => {
-    const approachBtn = (e.target as HTMLElement).closest('[data-dealer-approach]') as HTMLElement | null;
-    if (approachBtn && handlers.onDealerInteract) {
-      return handlers.onDealerInteract(approachBtn.dataset.dealerApproach, 'approach');
-    }
-    const tributeBtn = (e.target as HTMLElement).closest('[data-dealer-tribute]') as HTMLElement | null;
-    if (tributeBtn && handlers.onPayTribute) {
-      return handlers.onPayTribute(tributeBtn.dataset.dealerTribute);
-    }
-    const bulkBtn = (e.target as HTMLElement).closest('[data-dealer-bulk]') as HTMLElement | null;
-    if (bulkBtn && handlers.onBulkDeal) {
-      return handlers.onBulkDeal(bulkBtn.dataset.dealerBulk);
-    }
-    const confrontBtn = (e.target as HTMLElement).closest('[data-dealer-confront]') as HTMLElement | null;
-    if (confrontBtn && handlers.onDealerInteract) {
-      return handlers.onDealerInteract(confrontBtn.dataset.dealerConfront, 'confront');
-    }
-    const consignBtn = (e.target as HTMLElement).closest('[data-dealer-consign]') as HTMLElement | null;
-    if (consignBtn && handlers.onRequestConsignment) {
-      return handlers.onRequestConsignment(consignBtn.dataset.dealerConsign);
-    }
-    const repayBtn = (e.target as HTMLElement).closest('[data-dealer-repay]') as HTMLElement | null;
-    if (repayBtn && handlers.onRepayConsignment) {
-      return handlers.onRepayConsignment(repayBtn.dataset.dealerRepay);
-    }
+    const t = e.target as HTMLElement;
+    const hit = (attr: string) => (t.closest(`[${attr}]`) as HTMLElement | null)?.getAttribute(attr);
+    let id: string | null | undefined;
+    if ((id = hit('data-dealer-approach'))) return handlers.onDealerInteract?.(id, 'approach');
+    if ((id = hit('data-dealer-tribute'))) return handlers.onPayTribute?.(id);
+    if ((id = hit('data-dealer-bulk'))) return handlers.onBulkDeal?.(id);
+    if ((id = hit('data-dealer-confront'))) return handlers.onDealerInteract?.(id, 'confront');
+    if ((id = hit('data-dealer-consign'))) return handlers.onRequestConsignment?.(id);
+    if ((id = hit('data-dealer-repay'))) return handlers.onRepayConsignment?.(id);
+    if ((id = hit('data-dealer-buyout'))) return handlers.onBuyOut?.(id);
+    if ((id = hit('data-dealer-peace'))) return handlers.onMakePeace?.(id);
+    if ((id = hit('data-dealer-cut'))) return handlers.onCutTies?.(id);
+    if ((id = hit('data-territory-upgrade'))) return handlers.onUpgradeTerritory?.(id);
   }, { signal });
 }
 
@@ -1085,7 +1144,8 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
         <h3>Bank</h3>
         <div class="finance-amount" style="color:var(--accent)">${money(state.bank)}</div>
         <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.4rem;">Cash on hand: ${money(state.cash)}${propIncome > 0 ? ` | Property income: ${money(propIncome)}/day` : ''}</p>
-        <p style="font-size:0.75rem;color:var(--orange);margin-bottom:0.75rem;">30% laundering fee on deposits</p>
+        <p style="font-size:0.75rem;color:var(--orange);margin-bottom:0.25rem;">20% laundering fee on deposits</p>
+        <p style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.75rem;">Interest: 1.5%/day on the first $100K, 0.5% to $1M, 0.1% above${state.bank > 0 ? ` · earning ${money(getBankInterest(state.bank))}/day` : ''}</p>
         <div class="finance-input-group">
           <input type="number" inputmode="numeric" class="finance-input" id="bank-amount" placeholder="Amount" min="1">
           <button class="btn btn-small btn-success" id="btn-deposit">Deposit</button>
@@ -1100,7 +1160,13 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
         <h3>Loan Shark</h3>
         <div class="finance-amount" style="color:var(--red)">${state.debt > 0 ? money(state.debt) : 'PAID OFF'}</div>
         <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;">Interest: ${Math.round((state.currentInterestRate || LOAN_SHARK.interestRate) * 100)}% per day${state.loansRepaid > 0 ? ` | Loans repaid: ${state.loansRepaid}` : ''}</p>
-        <p style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:0.75rem;">${state.debt > 20000 ? 'The loan shark is sending enforcers!' : state.debt > 10000 ? 'Getting impatient...' : state.debt > 0 ? 'Pay it off early.' : state.loansRepaid > 0 ? 'Need more cash? Borrow again — bigger stakes.' : 'You are free.'}</p>
+        <p style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:0.75rem;">${(() => {
+          const { warning, violence } = getLoanSharkThresholds(state);
+          if (state.debt > violence) return '🚨 Enforcers are coming. They take 60% of your cash — and beat you if that isn\'t enough.';
+          if (state.debt > warning) return `Getting impatient. Enforcers come at ${money(violence)}.`;
+          if (state.debt > 0) return `Pay it off early. Warnings at ${money(warning)}, enforcers at ${money(violence)}.`;
+          return state.loansRepaid > 0 ? 'Need more cash? Borrow again — bigger stakes.' : 'You are free.';
+        })()}</p>
         ${state.debt > 0 ? `
           <div class="finance-input-group">
             <input type="number" inputmode="numeric" class="finance-input" id="debt-amount" placeholder="Amount" min="1">
@@ -1124,8 +1190,24 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
         `}
       </div>
     </div>
+    ${(() => {
+      const nw = getNetWorth(state);
+      const pressure = getWealthPressure(nw);
+      return pressure > 0 ? `
+        <div class="finance-card pressure-card">
+          <h3>Mo Money, Mo Problems</h3>
+          <div class="pressure-bar"><div style="width:${Math.round(pressure * 100)}%"></div></div>
+          <p style="font-size:0.8rem;color:var(--text-secondary);">Your money draws attention: ~${Math.round(getWealthEventChance(nw) * 100)}% daily chance of lawyers, raids, seizures and shakedowns. Cash on hand is the easiest target — banks and property are harder to touch.</p>
+        </div>` : '';
+    })()}
+    <div class="finance-card retire-card">
+      <h3>Walk Away</h3>
+      <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:0.75rem;">${state.mode === 'endless' ? 'Endless has no finish line. Retire whenever you like to lock in your score.' : 'Cash out early and lock in your score now.'} Score today: <b>${calculateScore(state).toLocaleString()}</b></p>
+      <button class="btn btn-small btn-warning" id="btn-retire">Retire &amp; bank the score</button>
+    </div>
   `;
 
+  $('#btn-retire', container)?.addEventListener('click', () => handlers.onRetire?.(), { signal });
   $('#btn-deposit', container)!.addEventListener('click', () => { const a = parseInt(($('#bank-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onDeposit(a); }, { signal });
   $('#btn-withdraw', container)!.addEventListener('click', () => { const a = parseInt(($('#bank-amount', container) as HTMLInputElement).value) || 0; if (a > 0) handlers.onWithdraw(a); }, { signal });
   $('#btn-deposit-all', container)!.addEventListener('click', () => handlers.onDeposit(state.cash), { signal });
@@ -1174,8 +1256,13 @@ export function renderCombat(overlay: HTMLElement, state: GameState): void {
   const enc = combat.encounter;
   const hpPct = Math.max(0, (combat.enemyHP / combat.enemyMaxHP) * 100);
   const canBribe = enc.bribeCost > 0;
+  const bribeCost = Math.round(state.cash * enc.bribeCost * (state.hasBribeKit ? 0.5 : 1));
+  const fleePct = Math.round(getFleeChance(state) * 100);
+  const law = enc.bribeCost > 0;
   const modal = $('.event-modal', overlay)!;
-  modal.className = 'event-modal';
+  modal.className = 'event-modal combat-modal';
+  modal.onclick = null;
+  modal.oninput = null;
 
   modal.innerHTML = `
     <div class="event-title danger">${enc.emoji} ${enc.name}</div>
@@ -1189,11 +1276,14 @@ export function renderCombat(overlay: HTMLElement, state: GameState): void {
     <div class="combat-log" style="background:var(--bg-input);border-radius:6px;padding:0.75rem;margin-bottom:1rem;max-height:120px;overflow-y:auto;font-size:0.85rem;text-align:left;">
       ${combat.log.map(l => `<div>${l}</div>`).join('')}
     </div>
-    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-      <button class="btn btn-danger" id="combat-fight">Fight (${state.weapon.emoji} ${state.weapon.name}${state.weapon.ammoCapacity ? ` ${state.ammo}/${state.weapon.ammoCapacity}` : ''})</button>
-      <button class="btn" id="combat-run">Run (${Math.round(enc.fleeChance * 100)}%)</button>
-      <button class="btn btn-warning" id="combat-bribe" ${!canBribe ? 'disabled' : ''}>Bribe</button>
+    <div class="combat-you">You: ❤️ ${state.health}${state.armor > 0 ? ` · 🦺 ${state.armor}` : ''} · ${state.weapon.emoji} ${state.weapon.name}${state.weapon.ammoCapacity ? ` (${state.ammo}/${state.weapon.ammoCapacity})` : ''}</div>
+    <div class="combat-actions">
+      <button class="btn btn-danger" id="combat-fight">⚔️ Fight</button>
+      <button class="btn" id="combat-run">🏃 Run ${fleePct}%</button>
+      <button class="btn btn-warning" id="combat-bribe" ${!canBribe || bribeCost > state.cash ? 'disabled' : ''}>💵 Bribe${canBribe ? ` ${moneyShort(bribeCost)}` : ''}</button>
+      <button class="btn" id="combat-surrender" title="${law ? 'Lose your stash and 15% of your cash. -15 heat.' : 'Hand over your stash and 25% of your cash.'}">🏳️ ${law ? 'Surrender' : 'Give up stash'}</button>
     </div>
+    <div class="combat-hint">Each failed run makes the next more likely. Giving up costs your stash, not your life.</div>
   `;
 }
 
@@ -1238,7 +1328,7 @@ export function renderAssignTeammateOverlay(overlay: HTMLElement, state: GameSta
     <button class="btn" id="btn-dismiss-event" style="margin-top:1rem;">Cancel</button>
   `;
 
-  modal.addEventListener('click', (e) => {
+  modal.onclick = (e) => {
     const btn = (e.target as HTMLElement).closest('[data-confirm-assign]') as HTMLElement | null;
     if (!btn) return;
     const drugId = btn.dataset.confirmAssign;
@@ -1246,18 +1336,21 @@ export function renderAssignTeammateOverlay(overlay: HTMLElement, state: GameSta
     const qtyInput = modal.querySelector(`[data-assign-qty="${drugId}"]`) as HTMLInputElement | null;
     const qty = parseInt(qtyInput?.value ?? '1') || 1;
     handlers.onConfirmAssign(tmId, drugId, qty);
-  });
+  };
 }
 
 // ---- Event Overlay ----
 export function renderEvent(overlay: HTMLElement, eventData: GameEvent): void {
   const isStrike = eventData.type === 'government_strike';
   const titleClass = isStrike ? 'danger' :
-    eventData.type === 'loan_shark' ? 'warning' :
+    eventData.type === 'milestone' ? 'success' :
+    eventData.type === 'loan_shark' || eventData.type === 'turf_war' ? 'warning' :
     eventData.type === 'windfall' || eventData.type === 'teammate' ? (eventData.title.includes('BUSTED') || eventData.title.includes('FLED') ? 'danger' : 'success') : 'info';
 
   const modal = $('.event-modal', overlay)!;
-  modal.className = `event-modal ${isStrike ? 'government-strike' : ''}`;
+  modal.className = `event-modal ${isStrike ? 'government-strike' : ''} ${eventData.type === 'milestone' ? 'milestone' : ''}`;
+  modal.onclick = null;
+  modal.oninput = null;
 
   // Render choice buttons if event has choices, otherwise show Continue
   let buttonsHtml: string;
@@ -1280,8 +1373,10 @@ export function renderEvent(overlay: HTMLElement, eventData: GameEvent): void {
 // ---- Game Over ----
 export function renderGameOver(container: HTMLElement, state: GameState, handlers: Record<string, (...args: any[]) => void>): void {
   const netWorth = getNetWorth(state);
+  const title = state.retired ? (state.kingpin ? 'KINGPIN RETIRES' : 'RETIRED') : state.health <= 0 ? 'GAME OVER' : "TIME'S UP";
+  const territories = Object.keys(state.territories || {}).length;
   container.innerHTML = `
-    <div class="gameover-title">GAME OVER</div>
+    <div class="gameover-title">${title}</div>
     <div class="gameover-reason">${state.gameOverReason}</div>
     <div class="gameover-stats">
       <div class="stat-card"><div class="stat-label">Score</div><div class="stat-value">${state.score.toLocaleString()}</div></div>
@@ -1292,6 +1387,7 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
       <div class="stat-card"><div class="stat-label">Kills</div><div class="stat-value">${state.kills}</div></div>
       <div class="stat-card"><div class="stat-label">Properties</div><div class="stat-value">${getOwnedProperties(state).length}</div></div>
       <div class="stat-card"><div class="stat-label">Gov Strikes</div><div class="stat-value">${state.governmentStrikes}</div></div>
+      <div class="stat-card"><div class="stat-label">Territory</div><div class="stat-value">${territories}/${NPC_DEALERS.length}${state.kingpin ? ' 👑' : ''}</div></div>
     </div>
     <div class="highscore-input">
       <input type="text" id="player-name" placeholder="Your name" maxlength="12">

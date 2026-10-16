@@ -12,7 +12,7 @@ eleventyComputed:
 <html lang="{{ lang }}">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Play Drug Warz AI</title>
   <meta name="description" content="Play Drug Warz AI — a modern browser drug trading game.">
   <link rel="canonical" href="{{ site.url }}/{{ lang }}/game/">
@@ -78,5 +78,8 @@ eleventyComputed:
   <script type="module" src="/js/app.js"></script>
   <script data-goatcounter="https://drugwarz.goatcounter.com/count"
         async src="//gc.zgo.at/count.js"></script>
+  <!-- Cloudflare Web Analytics -->
+  <script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "e1ef9424fd194872b0513b6e948ffe5b"}'></script>
+  <!-- End Cloudflare Web Analytics -->
 </body>
 </html>

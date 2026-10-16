@@ -5,7 +5,10 @@
  * collects analytics, and writes a structured report that Claude
  * can read in future sessions to improve game balance.
  *
- * Usage: bun run sim
+ * Usage: bun run sim [--games N] [--seed N] [--endless-days N]
+ *                    [--strategy a,b] [--mode classic|endless] [--out file.md]
+ *
+ * Fast loop while tuning: bun run sim --games 200 --strategy kingpin --mode endless
  */
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -16,11 +19,12 @@ import {
   payDebt, depositBank, withdrawBank, borrowLoan, buyProperty, applyCityItem,
   hireTeammate, assignDrugsToTeammate, collectAllTeammates, autoAssignTeammates,
   payTribute, bulkDeal, requestConsignment, repayConsignment,
-  calculateScore, getAvgCost,
+  calculateScore, getAvgCost, getFleeChance, getBulkDiscount, getPlugTrust, buyOutPlug,
+  upgradeTerritory, getBuyoutCost, interactDealer, getMaxFront,
 } from '../js/game.ts';
 import {
   DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES,
-  NPC_DEALERS, GAME_CONFIG,
+  NPC_DEALERS, GAME_CONFIG, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST,
 } from '../js/data.ts';
 import type { GameState, CityItem } from '../js/types.ts';
 
@@ -578,6 +582,110 @@ const MarathonStrategy: Strategy = {
   },
 };
 
+/**
+ * Plays the long game the way the plug system intends: ally with plugs, build
+ * trust with bulk buys and on-time fronts, buy them out, then pour profits into
+ * territory levels. Manages heat and health like a careful human.
+ */
+const KingpinStrategy: Strategy = {
+  name: 'kingpin',
+  turn(state, rng) {
+    const reserve = 25_000;
+    if (state.debt > 0 && state.cash > state.debt * 1.3) payDebt(state, state.debt);
+
+    // Heat discipline
+    if (state.heat > 45) {
+      const heatItems = (CITY_ITEMS as readonly CityItem[]).filter(i => i.effect === 'heat_reduce' && i.price <= state.cash * 0.2)
+        .sort((a, b) => b.value - a.value);
+      for (const item of heatItems) if (applyCityItem(state, item).success) break;
+    }
+    if (state.armor <= 0 && state.cash > 20_000) {
+      const armor = CITY_ITEMS.find(i => i.id === 'armor');
+      if (armor) applyCityItem(state, armor);
+    }
+    if (state.weapon.id === 'knife' && state.cash >= 10_000) buyWeapon(state, 'pistol');
+    else if (state.weapon.id === 'pistol' && state.cash >= 100_000) buyWeapon(state, 'ak47');
+    if (state.weapon.ammoCapacity && state.ammo < state.weapon.ammoCapacity / 2) buyAmmo(state);
+
+    // Plug business in this city
+    const local = NPC_DEALERS.find(d => d.location === state.location.id);
+    if (local) {
+      const rel = state.dealers[local.id];
+      if (rel.status === 'neutral' && state.cash >= local.tributeCost * 3) payTribute(state, local.id);
+      if (rel.status === 'allied') {
+        const deal = state.consignments.find(c => c.dealerId === local.id);
+        if (deal && state.cash >= deal.dealerCut) repayConsignment(state, local.id);
+        if (getPlugTrust(state, local.id) >= PLUG_BUYOUT_TRUST && state.cash >= getBuyoutCost(local) + reserve) {
+          buyOutPlug(state, local.id);
+        } else {
+          const drugId = local.specialDrug;
+          const unit = Math.round(state.prices[drugId] * getBulkDiscount(state, local));
+          const qty = Math.min(getInventorySpace(state), Math.floor((state.cash - reserve / 5) * 0.7 / Math.max(1, unit)));
+          if (qty > 0) bulkDeal(state, local.id, drugId, qty, 'buy');
+          if (!state.consignments.some(c => c.dealerId === local.id)) {
+            const front = Math.min(getMaxFront(state, local), getInventorySpace(state));
+            if (front > 0 && state.cash > state.prices[drugId] * front * 1.3) requestConsignment(state, local.id, front);
+          }
+        }
+      }
+      if (rel.status === 'defeated' || state.territories[state.location.id]) {
+        const t = state.territories[state.location.id];
+        const next = t && TERRITORY_LEVELS.find(l => l.level === (t.level ?? 1) + 1);
+        if (next && state.cash > next.upgradeCost * 1.5 + reserve) upgradeTerritory(state);
+      }
+    }
+
+    // Repay any due fronts while we're here
+    for (const deal of [...state.consignments]) {
+      if (deal.dueDay - state.day <= 1) {
+        const dealer = NPC_DEALERS.find(d => d.id === deal.dealerId)!;
+        if (state.location.id !== dealer.location && state.cash >= deal.dealerCut) repayConsignment(state, deal.dealerId);
+      }
+    }
+
+    // Trade like optimal-trader with what's left
+    for (const drugId of Object.keys(state.inventory)) {
+      const avg = getAvgCost(state, drugId);
+      const drug = DRUGS.find(d => d.id === drugId)!;
+      const mid = (drug.minPrice + drug.maxPrice) / 2;
+      if (state.prices[drugId] > Math.max(mid * 0.9, avg * 1.25)) sellDrug(state, drugId, state.inventory[drugId]);
+    }
+    const space = getInventorySpace(state);
+    if (space > 0 && state.cash > reserve / 5) {
+      const best = DRUGS.filter(d => state.prices[d.id] <= state.cash && d.category !== 'extreme')
+        .sort((a, b) => (state.prices[a.id] / a.maxPrice) - (state.prices[b.id] / b.maxPrice))[0];
+      if (best && state.prices[best.id] / best.maxPrice < 0.4) {
+        const qty = Math.min(Math.floor(state.cash * 0.6 / state.prices[best.id]), space);
+        if (qty > 0) buyDrug(state, best.id, qty);
+      }
+    }
+
+    // Storage scales the trade
+    if (state.cash > 400_000 && !state.properties[state.location.id]?.includes('stash_large')) buyProperty(state, 'stash_large');
+
+    // Head to a plug city we can still work with, otherwise wander
+    const targets = NPC_DEALERS.filter(d => {
+      const st = state.dealers[d.id]?.status;
+      if (st === 'allied') return true;
+      if (st === 'neutral') return state.cash >= d.tributeCost * 3;
+      if (st === 'defeated') {
+        const t = state.territories[d.location];
+        const next = t && TERRITORY_LEVELS.find(l => l.level === (t.level ?? 1) + 1);
+        return !!next && state.cash > next.upgradeCost * 1.5 + reserve;
+      }
+      return false;
+    }).filter(d => d.location !== state.location.id);
+    if (targets.length > 0 && rng() < 0.6) {
+      const t = pick(targets, rng);
+      const loc = LOCATIONS.find(l => l.id === t.location)!;
+      if ((loc.travelCost || 0) < state.cash * 0.2) { travel(state, t.location); return; }
+    }
+    const others = LOCATIONS.filter(l => l.id !== state.location.id && (l.travelCost || 0) < state.cash * 0.1);
+    if (others.length > 0) travel(state, pick(others, rng).id);
+    else stayNight(state);
+  },
+};
+
 // ============================================
 // Strategy Registry
 // ============================================
@@ -592,7 +700,33 @@ const ALL_STRATEGIES: Strategy[] = [
   DealerNetworkStrategy,
   OptimalTraderStrategy,
   MarathonStrategy,
+  KingpinStrategy,
 ];
+
+/** What a sensible human does between turns: patch up when hurt */
+function survivalHabits(state: GameState): void {
+  if (state.health < 45 && state.cash > 4000) {
+    const medkit = CITY_ITEMS.find(i => i.id === 'medkit');
+    if (medkit) applyCityItem(state, medkit);
+  }
+}
+
+/** Fight when it's winnable, bribe or run when it isn't, surrender before dying */
+function combatChoice(state: GameState, rng: () => number, naive: boolean): string {
+  if (naive) return rng() < 0.3 ? 'run' : 'fight';
+  const c = state.combat!;
+  const enc = c.encounter;
+  const nearDeath = state.health <= enc.enemyDamage * 1.5;
+  if (nearDeath) {
+    if (enc.bribeCost > 0 && state.cash > 0) return 'bribe';
+    return getFleeChance(state) >= 0.6 ? 'run' : 'surrender';
+  }
+  const hitsToKill = c.enemyHP / Math.max(1, state.weapon.damage * state.weapon.accuracy);
+  const hitsToDie = state.health / Math.max(1, enc.enemyDamage * enc.enemyAccuracy);
+  if (hitsToKill < hitsToDie * 0.7) return 'fight';
+  if (enc.bribeCost > 0 && enc.bribeCost <= 0.2) return 'bribe';
+  return 'run';
+}
 
 // ============================================
 // Game Runner
@@ -624,8 +758,7 @@ function runOneGame(
       if (state.combat) {
         let rounds = 0;
         while (state.combat && !state.combat.resolved && rounds < 20) {
-          const action = rng() < 0.3 ? 'run' : 'fight';
-          combatAction(state, action);
+          combatAction(state, combatChoice(state, rng, strategy.name === 'random'));
           rounds++;
         }
         if (state.combat && !state.combat.resolved) state.combat = null;
@@ -636,6 +769,7 @@ function runOneGame(
       const dayBefore = state.day;
       const heatItemsBefore = state.heatReduceUses || 0;
 
+      if (strategy.name !== 'random') survivalHabits(state);
       strategy.turn(state, rng);
 
       // Track metrics
@@ -662,8 +796,9 @@ function runOneGame(
     if (state.health <= 0) {
       const reason = state.gameOverReason.toLowerCase();
       if (reason.includes('loan') || reason.includes('shark')) deathCause = 'loan_shark';
-      else if (reason.includes('strike') || reason.includes('government') || reason.includes('raid')) deathCause = 'gov_strike';
-      else deathCause = 'combat';
+      else if (reason.includes('strike') || reason.includes('federal') || reason.includes('raid')) deathCause = 'gov_strike';
+      else if (reason.includes('killed')) deathCause = 'combat';
+      else deathCause = 'other';
     } else if (!state.gameOverReason.includes('Time')) {
       deathCause = 'survived';
     }
@@ -852,13 +987,13 @@ function detectBalanceFlags(aggs: StrategyAggregate[]): string[] {
 // ============================================
 // Report Generator
 // ============================================
-function generateReport(classicAggs: StrategyAggregate[], endlessAggs: StrategyAggregate[], flags: string[], elapsed: number): string {
+function generateReport(classicAggs: StrategyAggregate[], endlessAggs: StrategyAggregate[], flags: string[], elapsed: number, seed: number): string {
   const lines: string[] = [];
   const now = new Date().toISOString().split('T')[0];
-  const gamesPerStrat = classicAggs[0]?.games || 0;
+  const gamesPerStrat = classicAggs[0]?.games || endlessAggs[0]?.games || 0;
 
   lines.push(`# DrugWarzAI Simulation Report`);
-  lines.push(`Generated: ${now} | Games: ${gamesPerStrat.toLocaleString()}/strategy | Seed: 42 | Elapsed: ${(elapsed / 1000).toFixed(1)}s`);
+  lines.push(`Generated: ${now} | Games: ${gamesPerStrat.toLocaleString()}/strategy | Seed: ${seed} | Elapsed: ${(elapsed / 1000).toFixed(1)}s`);
   lines.push('');
 
   // Classic mode
@@ -877,11 +1012,11 @@ function generateReport(classicAggs: StrategyAggregate[], endlessAggs: StrategyA
 
   // Death causes
   lines.push('### Death Causes (% of games)');
-  lines.push('| Strategy | Combat | Loan Shark | Gov Strike | Survived | Timeout |');
-  lines.push('|----------|--------|------------|------------|----------|---------|');
+  lines.push('| Strategy | Combat | Loan Shark | Gov Strike | Other | Survived | Timeout |');
+  lines.push('|----------|--------|------------|------------|-------|----------|---------|');
   for (const a of sorted) {
     const dc = a.deathCauses;
-    lines.push(`| ${a.strategy} | ${pct(dc['combat'] || 0)} | ${pct(dc['loan_shark'] || 0)} | ${pct(dc['gov_strike'] || 0)} | ${pct(dc['survived'] || 0)} | ${pct(dc['timeout'] || 0)} |`);
+    lines.push(`| ${a.strategy} | ${pct(dc['combat'] || 0)} | ${pct(dc['loan_shark'] || 0)} | ${pct(dc['gov_strike'] || 0)} | ${pct(dc['other'] || 0)} | ${pct(dc['survived'] || 0)} | ${pct(dc['timeout'] || 0)} |`);
   }
   lines.push('');
 
@@ -964,30 +1099,49 @@ function generateReport(classicAggs: StrategyAggregate[], endlessAggs: StrategyA
 // ============================================
 // Main
 // ============================================
-// CLI args: --games N, --seed N, --endless-days N
-function parseArgs(): { games: number; seed: number; endlessDays: number } {
+interface SimArgs {
+  games: number;
+  seed: number;
+  endlessDays: number;
+  strategies: string[] | null;
+  modes: Array<'classic' | 'endless'>;
+  out: string;
+}
+
+function parseArgs(): SimArgs {
   const args = process.argv.slice(2);
-  let games = 5000, seed = 42, endlessDays = 365;
+  const parsed: SimArgs = {
+    games: 1000, seed: 42, endlessDays: 365, strategies: null,
+    modes: ['classic', 'endless'], out: join(__dirname, 'sim-results.md'),
+  };
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--games' && args[i + 1]) games = parseInt(args[++i], 10);
-    if (args[i] === '--seed' && args[i + 1]) seed = parseInt(args[++i], 10);
-    if (args[i] === '--endless-days' && args[i + 1]) endlessDays = parseInt(args[++i], 10);
+    const next = args[i + 1];
+    if (args[i] === '--games' && next) { parsed.games = parseInt(next, 10); i++; }
+    else if (args[i] === '--seed' && next) { parsed.seed = parseInt(next, 10); i++; }
+    else if (args[i] === '--endless-days' && next) { parsed.endlessDays = parseInt(next, 10); i++; }
+    else if (args[i] === '--strategy' && next) { parsed.strategies = next.split(','); i++; }
+    else if (args[i] === '--mode' && next) { parsed.modes = [next as 'classic' | 'endless']; i++; }
+    else if (args[i] === '--out' && next) { parsed.out = next; i++; }
   }
-  return { games, seed, endlessDays };
+  return parsed;
 }
 
 async function main() {
-  const { games: GAMES_PER_STRATEGY, seed: SEED, endlessDays: ENDLESS_MAX_DAYS } = parseArgs();
+  const opts = parseArgs();
+  const { games: GAMES_PER_STRATEGY, seed: SEED, endlessDays: ENDLESS_MAX_DAYS } = opts;
+  const strategies = opts.strategies
+    ? ALL_STRATEGIES.filter(s => opts.strategies!.includes(s.name))
+    : ALL_STRATEGIES;
   const startTime = Date.now();
   const allAggs: StrategyAggregate[] = [];
   const classicAggs: StrategyAggregate[] = [];
   const endlessAggs: StrategyAggregate[] = [];
 
-  const modes: Array<'classic' | 'endless'> = ['classic', 'endless'];
+  const modes = opts.modes;
 
   for (const mode of modes) {
     const maxDays = mode === 'endless' ? ENDLESS_MAX_DAYS : 30;
-    for (const strategy of ALL_STRATEGIES) {
+    for (const strategy of strategies) {
       const results: GameResult[] = [];
       const seedRng = mulberry32(SEED);
 
@@ -1013,12 +1167,12 @@ async function main() {
   const flags = detectBalanceFlags(allAggs);
 
   // Generate and write report
-  const report = generateReport(classicAggs, endlessAggs, flags, totalElapsed);
-  const outPath = join(__dirname, 'sim-results.md');
+  const report = generateReport(classicAggs, endlessAggs, flags, totalElapsed, SEED);
+  const outPath = opts.out;
   writeFileSync(outPath, report);
 
   console.log(`\nReport written to: ${outPath}`);
-  console.log(`Total: ${(totalElapsed / 1000).toFixed(1)}s | ${GAMES_PER_STRATEGY * ALL_STRATEGIES.length * modes.length} games`);
+  console.log(`Total: ${(totalElapsed / 1000).toFixed(1)}s | ${GAMES_PER_STRATEGY * strategies.length * modes.length} games`);
 
   if (flags.length > 0) {
     console.log(`\n⚠ ${flags.length} balance flag(s) detected:`);

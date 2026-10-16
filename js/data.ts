@@ -2,7 +2,7 @@
 // DRUG WARZ - Game Data
 // ============================================
 
-import type { Drug, Location, Weapon, Property, CityItem, TeammateType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection, Precursor, Recipe, LabUpgrade } from './types.ts';
+import type { Drug, Location, Weapon, Property, CityItem, TeammateType, EncounterType, RandomEvent, GovernmentStrikeEvent, NpcDealer, LoanShark, FlavorMessages, WealthEvent, GameModeConfig, TechStackItem, HelpSection, Precursor, Recipe, LabUpgrade, TerritoryLevel } from './types.ts';
 
 export const DRUGS: readonly Drug[] = [
   {
@@ -1326,6 +1326,31 @@ export const NPC_DEALERS: readonly NpcDealer[] = [
   },
 ];
 
+// ---- TERRITORY (cities you've taken from a plug) ----
+// Each level roughly pays for itself in ~4 weeks, so a long Endless run can
+// compound territory income toward the $1B mark. Bigger operations draw heat.
+export const TERRITORY_LEVELS: readonly TerritoryLevel[] = [
+  { level: 1, name: 'Corners',   upgradeCost: 0,          incomePerDay: 2_000,     discount: 0.90, heat: 0 },
+  { level: 2, name: 'Blocks',    upgradeCost: 150_000,    incomePerDay: 8_000,     discount: 0.88, heat: 0 },
+  { level: 3, name: 'District',  upgradeCost: 1_000_000,  incomePerDay: 45_000,    discount: 0.85, heat: 0.5 },
+  { level: 4, name: 'Citywide',  upgradeCost: 7_500_000,  incomePerDay: 300_000,   discount: 0.82, heat: 1 },
+  { level: 5, name: 'Cartel HQ', upgradeCost: 50_000_000, incomePerDay: 2_000_000, discount: 0.80, heat: 1.5 },
+];
+
+/** What it costs to buy out an allied plug, as a multiple of their tribute */
+export const PLUG_BUYOUT_MULTIPLIER = 50;
+/** Trust an allied plug needs before they'll sell you their operation */
+export const PLUG_BUYOUT_TRUST = 50;
+
+/** Net-worth milestones announced once per run */
+export const MILESTONES: readonly { amount: number; title: string; message: string }[] = [
+  { amount: 100_000, title: '💵 SIX FIGURES', message: 'The block knows your name now.' },
+  { amount: 1_000_000, title: '💰 MILLIONAIRE', message: 'Seven figures. The feds just opened a file on you.' },
+  { amount: 10_000_000, title: '🏦 EIGHT FIGURES', message: 'You are a problem for three agencies and a handful of cartels.' },
+  { amount: 100_000_000, title: '🛩️ NINE FIGURES', message: 'Private jets. Offshore islands. A Senate subcommittee knows your face.' },
+  { amount: 1_000_000_000, title: '👑 BILLIONAIRE', message: 'One billion dollars. There is nobody left above you.' },
+];
+
 export const LOAN_SHARK: LoanShark = {
   initialDebt: 5500,
   interestRate: 0.10,
@@ -1334,7 +1359,7 @@ export const LOAN_SHARK: LoanShark = {
   messages: {
     friendly: 'The loan shark reminds you about your debt... politely.',
     warning: 'The loan shark sent some guys to remind you to PAY UP.',
-    violent: 'The loan shark\'s enforcers beat you down! PAY YOUR DEBT!',
+    violent: 'The loan shark\'s enforcers kicked in your door. PAY YOUR DEBT!',
     paid: 'Debt fully paid! The loan shark tips his hat. You\'re free.',
   },
   loanTiers: [
@@ -1985,70 +2010,54 @@ export const TECH_STACK: readonly TechStackItem[] = [
 export const HELP_SECTIONS: readonly HelpSection[] = [
   {
     title: 'How to Play',
-    content: `You're a drug dealer trying to make as much money as possible. Buy drugs cheap in one city, travel to another, and sell them for a profit. Pay off your debt, avoid the law, and build your empire.`,
+    content: `Buy low in one city, travel, sell high in another. Pay off the loan shark, keep your heat down, and grow from a corner hustle into an empire. Classic gives you 30 days. Endless has no clock — retire from the Bank tab whenever you want to lock in your score.`,
   },
   {
-    title: 'Bloomberg Market Terminal',
-    content: `The market tab shows a Bloomberg-style terminal with real-time price data. Each drug shows its current price, price change (green ▲ up, red ▼ down), session high/low range, sparkline charts, and your current position with P&L (profit/loss). Use the +/- buttons or type a quantity, then Buy or Sell. The MAX button sets quantity to max affordable (buying) or max owned (selling).`,
+    title: 'The Market',
+    content: `Tap a drug to open the trade ticket: drag the slider or use 1 / ¼ / ½ / Max, check the preview, confirm. Drugs you hold float to the top with your profit or loss. CHEAP and PRICEY tags compare today's price with that drug's world average. Every city remembers its prices — the arrow shows the change since your last visit, and a cheap market usually stays cheap for a few days.`,
   },
   {
-    title: 'Purity System',
-    content: `Each drug has a purity percentage that varies by city. Source locations (like Medellín for cocaine) have high purity (70-100%). Consumer markets have lower purity (40-70%). Purity directly affects your sell price: high purity (green, 70%+) gives up to 1.3x price, low purity (red, below 50%) reduces price to 0.7x. Buy pure at the source, sell in consumer cities for maximum profit.`,
+    title: 'Purity',
+    content: `Street purity shows the quality of what's for sale here. When you sell, you're paid for the purity you're holding (0.7x at 0% up to 1.3x at 100%). Source cities sell purer product, plugs sell 85% pure, and your own cook lab can do better.`,
   },
   {
-    title: 'Plugs & Territory',
-    content: `Major plugs operate in specific cities. You can: Talk to learn their status, pay Tribute to become allied (unlocks bulk deals at discounted prices), or Confront them to start a fight. If you defeat a plug in combat, you claim their territory — giving you a permanent 10% discount on all purchases in that city. Defeated plugs show a purple [TERRITORY YOURS] badge. Hostile plugs can be attacked again.`,
+    title: 'Plugs',
+    content: `Eight plugs run the big source cities. Pay tribute to ally with one. Allies sell their specialty in bulk at a discount, buy your product quietly (no heat), and front you product on 5-day terms. Big bulk buys and on-time repayments build trust, which improves your discount and how much they'll front you. Miss a front by 3 days and they go to war: their crew can jump you in their city until you make peace or win. Cut ties any time you don't owe them.`,
   },
   {
-    title: 'Crew Management',
-    content: `Hire teammates (Street Runners, Corner Dealers, Lieutenants) to sell drugs for you. Assign them product and they sell it over time, returning cash minus their skim. Watch loyalty — overworked crew may flee with your earnings! If a teammate flees, you can Hunt them Down for a chance to recover stolen cash (55% success, costs $2-5K, adds +5 heat). Failed hunts lose the money and the trail.`,
+    title: 'Taking Over a City',
+    content: `Two ways to make a plug city yours: buy them out once they trust you (50+ trust), or hit their HQ and beat their crew. Betraying an ally works too — their crew is caught off guard — but your other allies hear about it. Territory pays you every day and cuts your buy prices there. Expand it through five levels (Corners → Blocks → District → Citywide → Cartel HQ) for more income, but big operations draw heat and rival crews will test you. Own all eight cities to become Kingpin.`,
   },
   {
-    title: 'Traveling',
-    content: `Travel between cities to find better prices. Each trip takes 1 day and generates new prices. International locations cost money to travel to but have much cheaper buy prices at the source. Danger levels indicate how likely you are to encounter trouble.`,
+    title: 'Crew',
+    content: `Hire runners, dealers and lieutenants to sell product while you travel. Their earnings sit with them until you collect — the bigger the pile, the more likely they skip town with it. Loyalty grows with time on the payroll; missed payroll erodes it. Collect often. If someone runs, you can try to hunt them down.`,
+  },
+  {
+    title: 'Heat & Laying Low',
+    content: `Every trade adds federal heat (more for hard drugs and big quantities, and more as your total volume grows). Heat cools every night — faster if you lay low in the same city instead of traveling. High heat brings more street encounters, and above ~90 in the US (70 abroad) the feds can raid you: product, cash and health. Burners, lawyers and other Shop items cut heat, with diminishing returns.`,
   },
   {
     title: 'Combat',
-    content: `You may encounter police, gangs, cartels, or military forces while traveling. You can Fight (uses your equipped weapon), Run (chance to escape based on encounter), or Bribe (pay cash to avoid the fight, not always available). Buy better weapons to improve your chances.`,
+    content: `Cops, crews and cartels can stop you on the road. Fight with your weapon, run (every failed attempt makes the next one more likely), bribe the law, or give up your stash to walk away alive. Better weapons, armor and med kits keep you in the game.`,
   },
   {
-    title: 'Weapons',
-    content: `Buy weapons from the Shop tab. Each weapon has damage, accuracy, and cost. Better weapons deal more damage and hit more often. You can only carry one weapon at a time.`,
-  },
-  {
-    title: 'Properties & Stash Houses',
-    content: `Buy properties in the Shop tab to expand your inventory and earn passive income. Storage Lockers are cheap, Trap Houses earn daily income, Warehouses store massive amounts, and Mansions are for kingpins. Warning: Wealth events can cause property raids that reduce your storage space.`,
-  },
-  {
-    title: 'Mo Money Mo Problems',
-    content: `As your net worth grows, you attract unwanted attention. At $50K+ you face lawyer fees and rival gang hits. At $200K+ the IRS investigates, informants appear, and power brokers demand protection money. At $500K+ properties get raided, kidnapping ransoms demanded, and cartels want their tax. At $1M+ you face RICO cases, asset freezes, and snitch testimony. More money, more problems. Keep cash in the bank and stay ready.`,
-  },
-  {
-    title: 'Heat Reduction',
-    content: `Burner Phones and Fake IDs reduce Federal Heat, but they have a 3-day cooldown per item and suffer diminishing returns. Each use becomes 15% less effective (minimum 30% effectiveness). Don't rely on spamming cheap items — manage heat strategically by trading low-heat drugs or laying low.`,
-  },
-  {
-    title: 'Federal Heat & Government Strikes',
-    content: `Every drug trade builds Federal Heat — low-risk drugs (weed, shrooms) add minimal heat, while extreme drugs (fentanyl) add the most. Selling generates 25% more heat than buying. Bulk trades generate 50% more heat. Traveling with a heavy inventory adds extra heat. When heat is high (70%+), you risk a Government Strike — raids that seize your highest-heat product, take your cash, and hurt your health. Heat decays by 3 per day. Strikes are more likely outside the US.`,
-  },
-  {
-    title: 'Stats & Analytics',
-    content: `The Stats tab shows your empire overview: net worth, total revenue, profit, and days survived. It includes a net worth chart over time, trading stats (drugs bought/sold, biggest trade), fun stats (cities visited, combat record, territories claimed), and a full message log of all events.`,
-  },
-  {
-    title: 'Loan Shark',
-    content: `You start $5,500 in debt with 10% daily interest. If your debt climbs above $10,000, the shark sends warnings. Above $20,000, enforcers beat you and deal damage. Pay it off early or it will consume you. After repaying, unlock larger loans at higher interest rates.`,
+    title: 'Loan Shark & Loans',
+    content: `You start $5,500 in debt at 10% a day. Let it double and the enforcers come: they take 60% of your cash toward the debt, and beat you if that doesn't cover enough. Once you're clear, you can borrow up to half your net worth — the shark's patience scales with what you borrowed.`,
   },
   {
     title: 'Bank',
-    content: `Deposit cash in the bank to keep it safe — but your banker takes a 30% laundering fee on every deposit. Cash on hand can be lost to muggings, police, wealth events, and other dangers. The bank is mostly secure (though asset freezes can hit at $1M+). Withdraw when you need it. The fee makes banking a deliberate choice: protect your money vs. lose 30%.`,
+    content: `Deposits cost a 20% laundering fee but are much harder to take than cash in your pocket. Interest is 1.5% a day on the first $100K, 0.5% up to $1M and 0.1% beyond — a safe harbor, not a money printer.`,
   },
   {
-    title: 'Scoring',
-    content: `Your score is based on net worth (cash + bank + inventory value - debt). Bonuses for paying off debt, staying healthy, and avoiding government strikes. Classic mode gives a 1.5x score multiplier since it's harder with a time limit.`,
+    title: 'Mo Money, Mo Problems',
+    content: `The richer you get, the more attention you draw. The odds of lawyers, IRS audits, raids, seizures and shakedowns rise smoothly with your net worth (about 10% a day at $1M, 20% at $1B), and so does how hard they hit — but no single event can take more than about a third of your cash. Spread your money across the bank, property and territory.`,
   },
   {
-    title: 'Manufacturing (Cook Lab)',
-    content: `Buy a Cook Lab ($75K) from the Shop to unlock drug manufacturing. Purchase precursor chemicals (available at specific cities) and cook them into finished drugs with controlled purity. Cooked drugs have higher, more consistent purity than street product — commanding premium sell prices. Cooking takes 1-3 days and continues even when you travel. Outcomes: Success (full yield), Partial (half yield), or Disaster (product lost, explosion damage, heat spike). Upgrade your lab through 4 levels (Basic → Ventilation → Industrial → Superlab) to improve yield, success rate, and run multiple cooks simultaneously. The Cook Lab section appears in the Shop tab when you own a lab at your current location.`,
+    title: 'Properties & Cook Labs',
+    content: `Stash houses add storage and daily income in the city where you buy them. A Cook Lab ($75K) lets you buy precursors and cook your own product at controlled purity; upgrades improve yield, speed and safety. Cooks finish while you travel — and sometimes explode.`,
+  },
+  {
+    title: 'Milestones & Scoring',
+    content: `You'll be announced at $100K, $1M, $10M, $100M and $1B. Score is your net worth plus bonuses for a clean debt, health, kills, properties, cooking, territory levels and becoming Kingpin. Classic scores get a 1.5x multiplier.`,
   },
 ];

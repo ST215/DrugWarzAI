@@ -259,9 +259,14 @@ export interface CostBasisEntry {
   totalQty: number;
 }
 
+export type DealerStatus = 'neutral' | 'allied' | 'hostile' | 'defeated';
+
 export interface DealerState {
-  status: 'neutral' | 'allied' | 'hostile' | 'defeated';
+  /** 'defeated' means the plug is gone and their city is your territory */
+  status: DealerStatus;
   lastInteraction: number;
+  /** 0-100 relationship while allied — grows with business, unlocks better terms */
+  trust?: number;
 }
 
 export interface TeammateInstance {
@@ -274,6 +279,10 @@ export interface TeammateInstance {
   earnings: number;
   daysActive: number;
   status: 'idle' | 'working' | 'busted' | 'fled';
+  /** Days on the payroll — loyalty grows with tenure */
+  tenure?: number;
+  /** Consecutive days you couldn't make payroll */
+  unpaidDays?: number;
   stolenEarnings?: number;
   huntAvailable?: boolean;
   transitDays?: number;
@@ -288,6 +297,8 @@ export interface CombatState {
   log: string[];
   resolved: boolean;
   result: string | null;
+  /** Failed escape attempts this fight — each one makes the next more likely */
+  fleeAttempts?: number;
 }
 
 export interface SessionHighLow {
@@ -341,7 +352,29 @@ export interface ConsignmentDeal {
 
 export interface Territory {
   dealerId: string;
+  /** Buy-price multiplier in this city (derived from level; kept for old saves) */
   discount: number;
+  /** 1-5, see TERRITORY_LEVELS */
+  level?: number;
+  /** Day the city became yours */
+  since?: number;
+}
+
+export interface TerritoryLevel {
+  level: number;
+  name: string;
+  upgradeCost: number;
+  incomePerDay: number;
+  discount: number;
+  /** Daily heat this level draws on its own */
+  heat: number;
+}
+
+/** Remembered market for one city: the underlying price level and what you've seen */
+export interface MarketMemory {
+  day: number;
+  level: Record<string, number>;
+  history: Record<string, number[]>;
 }
 
 export interface EventLogEntry {
@@ -366,7 +399,16 @@ export interface GameState {
   location: Location;
   prices: Record<string, number>;
   purity: Record<string, number>;
+  /** Sparkline data for the current city (prices on previous visits/days) */
   priceHistory: Record<string, number[]>;
+  /** Per-city price memory, advanced lazily when you look at a city */
+  markets?: Record<string, MarketMemory>;
+  /** Purity of the stock you're holding (weighted average of what you bought or cooked) */
+  stockPurity?: Record<string, number>;
+  /** Net-worth milestones already announced */
+  milestones?: number[];
+  kingpin?: boolean;
+  retired?: boolean;
   weapon: Weapon;
   ammo: number;
   properties: Record<string, string[]>;
@@ -397,6 +439,8 @@ export interface GameState {
   score: number;
   // Optional fields set by city items / loans
   currentInterestRate?: number | null;
+  /** What you borrowed — loan shark thresholds scale with it */
+  loanPrincipal?: number;
   hasBribeKit?: boolean;
   hasSpeedBoat?: boolean;
   medkitsUsedToday?: number;
@@ -409,7 +453,6 @@ export interface GameState {
   cookJobs?: CookJob[];
   precursorInventory?: Record<string, number>;
   labLevels?: Record<string, number>;
-  cookedPurity?: Record<string, number>;
   totalCooks?: number;
   precursorPrices?: Record<string, number>;
 
@@ -432,7 +475,7 @@ export interface TravelResult extends ActionResult {
 }
 
 export interface CombatActionResult {
-  result: 'win' | 'fled' | 'bribed' | 'continue';
+  result: 'win' | 'fled' | 'bribed' | 'surrendered' | 'continue';
   log: string[];
   encounter?: EncounterType;
 }

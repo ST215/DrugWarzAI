@@ -20,6 +20,9 @@ export function createTestState(overrides: Record<string, any> = {}) {
     purity[drug.id] = 70;
   }
 
+  // Held stock defaults to the same 70% purity
+  const stockPurity: Record<string, number> = { ...purity };
+
   const state: any = {
     mode: 'classic',
     day: 1,
@@ -35,7 +38,10 @@ export function createTestState(overrides: Record<string, any> = {}) {
     location: atlanta,
     prices,
     purity,
+    stockPurity,
     priceHistory: {},
+    markets: {},
+    milestones: [],
     weapon: WEAPONS[1], // switchblade (starting weapon)
     ammo: 0,
     properties: {},
@@ -90,7 +96,6 @@ export function createTestState(overrides: Record<string, any> = {}) {
     cookJobs: [],
     precursorInventory: {},
     labLevels: {},
-    cookedPurity: {},
     totalCooks: 0,
     precursorPrices: {},
   };

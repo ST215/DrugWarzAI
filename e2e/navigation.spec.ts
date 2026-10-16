@@ -3,14 +3,14 @@ import { test, expect } from '@playwright/test';
 // Nav tab labels as they appear in the UI
 const TABS = [
   { label: 'Market' },
-  { label: 'Inventory' },
+  { label: 'Stash' },
   { label: 'Travel' },
-  { label: 'Shop' },
-  { label: 'Team' },
   { label: 'Plugs' },
+  { label: 'Crew' },
+  { label: 'Shop' },
   { label: 'Bank' },
   { label: 'Stats' },
-  { label: '?' },
+  { label: 'Help' },
 ];
 
 test.describe('Navigation', () => {

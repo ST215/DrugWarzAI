@@ -59,7 +59,7 @@ test.describe('Game Flow', () => {
       const debug = (window as any).__DRUGWARZ_DEBUG__;
       if (debug) {
         const state = debug.getState();
-        state.cash = 999999;
+        state.cash = 1234567;
         debug.setState(state);
       }
     });
@@ -67,9 +67,9 @@ test.describe('Game Flow', () => {
     const cash = await page.evaluate(() => {
       return (window as any).__DRUGWARZ_DEBUG__?.getState()?.cash;
     });
-    expect(cash).toBe(999999);
+    expect(cash).toBe(1234567);
 
-    // HUD should show updated cash
-    await expect(page.locator('#game-hud')).toContainText('999,999');
+    // HUD shows compact money
+    await expect(page.locator('#game-hud')).toContainText('$1.23M');
   });
 });

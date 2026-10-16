@@ -17,6 +17,9 @@ export function animateScreenIn(screenEl: HTMLElement): void {
     translateY: [15, 0],
     duration: 350,
     ease: 'outQuart',
+    // A leftover transform turns the screen into a containing block and
+    // breaks position:fixed children (the phone tab bar)
+    onComplete: () => { screenEl.style.transform = ''; },
   });
 }
 
@@ -147,35 +150,41 @@ export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toC
     planeEl.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
 
     // Status updates
-    setTimeout(() => { statusEl.textContent = 'In transit...'; }, 800);
-    setTimeout(() => { statusEl.textContent = `Approaching ${toCity}...`; }, 2000);
+    const timers = [
+      setTimeout(() => { statusEl.textContent = 'In transit...'; }, 350),
+      setTimeout(() => { statusEl.textContent = `Approaching ${toCity}...`; }, 800),
+    ];
 
-    // Animate plane along path
+    // Short enough to repeat a hundred times a game; tap anywhere to skip
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(clearTimeout);
+      overlayEl.removeEventListener('click', finish);
+      statusEl.textContent = `Arrived in ${toCity}`;
+      statusEl.style.color = 'var(--green)';
+      animate(modal, {
+        scale: [1, 0.95],
+        opacity: [1, 0],
+        duration: 180,
+        ease: 'inQuart',
+        onComplete: () => {
+          overlayEl.classList.remove('active');
+          modal.style.opacity = '';
+          modal.style.transform = '';
+          resolve();
+        },
+      });
+    };
+    overlayEl.addEventListener('click', finish);
+
     animate(planeEl, {
       left: [`${fx}%`, `${tx}%`],
       top: [`${fy}%`, `${ty}%`],
-      duration: 2500,
+      duration: 1000,
       ease: 'inOutQuad',
-      onComplete: () => {
-        statusEl.textContent = `Arrived in ${toCity}`;
-        statusEl.style.color = 'var(--green)';
-
-        // Brief pause then fade out
-        setTimeout(() => {
-          animate(modal, {
-            scale: [1, 0.9],
-            opacity: [1, 0],
-            duration: 250,
-            ease: 'inQuart',
-            onComplete: () => {
-              overlayEl.classList.remove('active');
-              modal.style.opacity = '';
-              modal.style.transform = '';
-              resolve();
-            },
-          });
-        }, 500);
-      },
+      onComplete: () => { setTimeout(finish, 220); },
     });
   });
 }
@@ -283,14 +292,17 @@ export class ParticleBackground {
 }
 
 // ---- Animated Counter ----
-export function animateCounter(element: HTMLElement, fromVal: number, toVal: number, duration: number = 600): void {
+export function animateCounter(
+  element: HTMLElement, fromVal: number, toVal: number, duration: number = 600,
+  format: (n: number) => string = n => '$' + Math.round(n).toLocaleString(),
+): void {
   const obj = { val: fromVal };
   animate(obj, {
     val: toVal,
     duration,
     ease: 'outQuart',
     onUpdate: () => {
-      element.textContent = '$' + Math.round(obj.val).toLocaleString();
+      element.textContent = format(obj.val);
     },
   });
 }

@@ -22,9 +22,13 @@ import {
   PRECURSORS,
   RECIPES,
   LAB_UPGRADES,
+  TERRITORY_LEVELS,
+  PLUG_BUYOUT_MULTIPLIER,
+  PLUG_BUYOUT_TRUST,
+  MILESTONES,
 } from './data.ts';
 
-import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob } from './types.ts';
+import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob, MarketMemory, NpcDealer, TerritoryLevel, TeammateInstance } from './types.ts';
 
 // ---- Utility ----
 function rand(min: number, max: number): number {
@@ -36,6 +40,12 @@ function pick<T>(arr: readonly T[]): T {
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
+/** Standard normal sample (Box-Muller), clipped to ±2.5 so one bad roll can't break a market */
+function gauss(): number {
+  const u = Math.max(1e-9, Math.random());
+  const v = Math.random();
+  return clamp(Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v), -2.5, 2.5);
+}
 
 /** Scale heat with total drugs moved — bigger operations attract more federal attention */
 function getDrugVolumeHeatMultiplier(totalDrugsMoved: number): number {
@@ -45,9 +55,23 @@ function getDrugVolumeHeatMultiplier(totalDrugsMoved: number): number {
   return 1.0;
 }
 
+/** Scales every trade's heat. Tuned with tools/sim.ts so active traders flirt with 90+ heat without living there. */
+const TRADE_HEAT_SCALE = 0.7;
 /** Heat from a transaction uses sqrt(qty) so bulk deals aren't linearly punishing */
 function transactionHeat(qty: number, drugHeat: number, volMult: number): number {
-  return Math.round(Math.ceil(Math.sqrt(qty)) * drugHeat * volMult);
+  if (qty <= 0) return 0;
+  return Math.max(1, Math.round(Math.sqrt(qty) * drugHeat * volMult * TRADE_HEAT_SCALE));
+}
+
+/** Overnight heat decay: a flat amount plus a share of current heat. Laying low cools you faster. */
+export function getHeatDecay(heat: number, layingLow: boolean): number {
+  return layingLow ? Math.round(10 + heat * 0.12) : Math.round(5 + heat * 0.07);
+}
+
+/** Take damage outside combat; remembers what killed you for the game-over screen */
+function hurt(state: GameState, amount: number, cause: string): void {
+  state.health = clamp(state.health - amount, 0, state.maxHealth);
+  if (state.health <= 0 && !state.gameOverReason) state.gameOverReason = cause;
 }
 
 function getFlavorMessage(category: string, key: string, ...args: unknown[]): string | null {
@@ -62,7 +86,8 @@ function getFlavorMessage(category: string, key: string, ...args: unknown[]): st
 export function createGameState(mode: string = 'classic'): GameState {
   const config = GAME_CONFIG[mode];
   const startLocation = LOCATIONS.find(l => l.id === 'atlanta') || pick(LOCATIONS.filter(l => l.region === 'usa'));
-  const prices = generatePrices(startLocation);
+  const startMarket: MarketMemory = { day: 1, level: generatePrices(startLocation), history: {} };
+  const prices = { ...startMarket.level };
   const purity = generatePurity(startLocation);
 
   return {
@@ -80,7 +105,10 @@ export function createGameState(mode: string = 'classic'): GameState {
     location: startLocation,
     prices,
     purity,
-    priceHistory: {},
+    priceHistory: startMarket.history,
+    markets: { [startLocation.id]: startMarket },
+    stockPurity: {},
+    milestones: [],
     // Weapon & ammo
     weapon: WEAPONS[1], // switchblade
     ammo: 0,
@@ -145,24 +173,94 @@ export function createGameState(mode: string = 'classic'): GameState {
     cookJobs: [],
     precursorInventory: {},
     labLevels: {},
-    cookedPurity: {},
     totalCooks: 0,
     precursorPrices: {},
   };
 }
 
-// ---- Price Generation ----
+// ---- Prices ----
+// Each city remembers its prices. Day to day a price drifts back toward that
+// city's long-run level (a mean-reverting random walk in log space), so trends
+// persist and the sparklines mean something. Spikes and crashes are separate
+// one-day events layered on top of the remembered level.
+
+/** Share of yesterday's deviation from the long-run level that survives a day */
+export const PRICE_REVERSION = 0.7;
+
+function priceBounds(drug: Drug): [number, number] {
+  return [Math.round(drug.minPrice * 0.1), Math.round(drug.maxPrice * 4)];
+}
+
+/** Long-run center (log price) and spread for a drug in a city */
+function priceAnchor(drug: Drug, location: Location): { mu: number; sigma: number } {
+  const mod = location.priceModifiers?.[drug.id] ?? 1;
+  const sigma = Math.log(drug.maxPrice / drug.minPrice) / 4 + drug.volatility * 0.08;
+  const mean = ((drug.minPrice + drug.maxPrice) / 2) * mod;
+  // Lognormal correction keeps the average price where the old uniform roll put it
+  return { mu: Math.log(mean) - (sigma * sigma) / 2, sigma };
+}
+
+/** A fresh draw from a city's long-run price distribution (no memory) */
 export function generatePrices(location: Location): Record<string, number> {
   const prices: Record<string, number> = {};
   for (const drug of DRUGS) {
-    let base = rand(drug.minPrice, drug.maxPrice);
-    const mod = location.priceModifiers?.[drug.id];
-    if (mod) base = Math.round(base * mod);
-    const variance = 1 + (Math.random() - 0.5) * drug.volatility;
-    base = Math.round(base * variance);
-    prices[drug.id] = clamp(base, Math.round(drug.minPrice * 0.1), Math.round(drug.maxPrice * 6));
+    const { mu, sigma } = priceAnchor(drug, location);
+    const [lo, hi] = priceBounds(drug);
+    prices[drug.id] = clamp(Math.round(Math.exp(mu + sigma * gauss())), lo, hi);
   }
   return prices;
+}
+
+/**
+ * Bring a city's remembered market up to today and return it. Skipped days are
+ * folded into one exact AR(1) step: the deviation shrinks by PRICE_REVERSION^n
+ * and the noise grows toward the long-run spread.
+ */
+export function advanceMarket(state: GameState, location: Location): MarketMemory {
+  if (!state.markets) state.markets = {};
+  let market = state.markets[location.id];
+  if (!market) {
+    market = { day: state.day, level: generatePrices(location), history: {} };
+    state.markets[location.id] = market;
+    return market;
+  }
+  const days = state.day - market.day;
+  if (days <= 0) return market;
+  const keep = PRICE_REVERSION ** days;
+  const noise = Math.sqrt(1 - keep * keep);
+  for (const drug of DRUGS) {
+    const { mu, sigma } = priceAnchor(drug, location);
+    const [lo, hi] = priceBounds(drug);
+    const prev = market.level[drug.id];
+    const x = prev > 0 ? Math.log(prev) : mu;
+    const next = mu + (x - mu) * keep + sigma * noise * gauss();
+    if (prev > 0) {
+      const hist = market.history[drug.id] || (market.history[drug.id] = []);
+      hist.push(prev);
+      if (hist.length > 20) hist.shift();
+    }
+    market.level[drug.id] = clamp(Math.round(Math.exp(next)), lo, hi);
+  }
+  market.day = state.day;
+  return market;
+}
+
+/**
+ * How a price compares with the drug's world average, in standard deviations:
+ * negative is cheap, positive is pricey. Uses the global anchor (no city
+ * modifier) so source cities read as cheap — which is the point of going there.
+ */
+export function getPriceSignal(drugId: string, price: number): number {
+  const drug = getDrugById(drugId);
+  if (!drug || price <= 0) return 0;
+  const sigma = Math.log(drug.maxPrice / drug.minPrice) / 4 + drug.volatility * 0.08;
+  const mu = Math.log((drug.minPrice + drug.maxPrice) / 2) - (sigma * sigma) / 2;
+  return (Math.log(price) - mu) / sigma;
+}
+
+/** Today's prices for a city you aren't in (advances its memory) */
+export function peekPrices(state: GameState, location: Location): Record<string, number> {
+  return { ...advanceMarket(state, location).level };
 }
 
 // ---- Inventory Helpers ----
@@ -172,6 +270,35 @@ export function getInventoryCount(state: GameState) {
 
 export function getInventorySpace(state: GameState) {
   return state.inventorySize - getInventoryCount(state);
+}
+
+/** Purity you'll be paid for when selling — what you're holding, not what's on the street here */
+export function getStockPurity(state: GameState, drugId: string): number {
+  return state.stockPurity?.[drugId] ?? 50;
+}
+
+/** Sell-price multiplier from purity: 0.7x at 0% → 1.3x at 100% */
+export function purityMultiplier(purity: number): number {
+  return 0.7 + (purity / 100) * 0.6;
+}
+
+/** Add product to inventory, blending its purity into what you already hold */
+export function addStock(state: GameState, drugId: string, qty: number, purity: number = 50): void {
+  if (qty <= 0) return;
+  const held = state.inventory[drugId] || 0;
+  if (!state.stockPurity) state.stockPurity = {};
+  const heldPurity = state.stockPurity[drugId] ?? purity;
+  state.stockPurity[drugId] = Math.round((held * heldPurity + qty * purity) / (held + qty));
+  state.inventory[drugId] = held + qty;
+}
+
+/** Remove product from inventory; clears purity once the drug is gone */
+function removeStock(state: GameState, drugId: string, qty: number): void {
+  state.inventory[drugId] = (state.inventory[drugId] || 0) - qty;
+  if (state.inventory[drugId] <= 0) {
+    delete state.inventory[drugId];
+    if (state.stockPurity) delete state.stockPurity[drugId];
+  }
 }
 
 export function getInventoryValue(state: GameState) {
@@ -213,17 +340,14 @@ export function getTotalStorageBonus(state: GameState) {
 // ---- Actions: Buy/Sell ----
 export function buyDrug(state: GameState, drugId: string, quantity: number) {
   const price = state.prices[drugId];
-  // Territory discount
-  const territory = state.territories?.[state.location.id];
-  const territoryDiscount = territory ? territory.discount : 1;
-  const totalCost = Math.round(price * quantity * territoryDiscount);
+  const totalCost = Math.round(price * quantity * getTerritoryDiscount(state, state.location.id));
   const space = getInventorySpace(state);
 
   if (quantity > space) return { success: false, message: 'Not enough inventory space!' };
   if (totalCost > state.cash) return { success: false, message: 'Not enough cash!' };
 
   state.cash -= totalCost;
-  state.inventory[drugId] = (state.inventory[drugId] || 0) + quantity;
+  addStock(state, drugId, quantity, state.purity?.[drugId] ?? 50);
   state.totalBuys += totalCost;
   if (state.stats) {
     state.stats.totalSpent += totalCost;
@@ -254,19 +378,10 @@ export function sellDrug(state: GameState, drugId: string, quantity: number) {
   if (quantity > owned) return { success: false, message: "You don't have that much!" };
 
   const price = state.prices[drugId];
-  // Purity affects sell price: 0.7x at 0% purity → 1.3x at 100% purity
-  // Cooked drugs use their cooked purity (overrides market purity)
-  const purity = state.cookedPurity?.[drugId] || state.purity?.[drugId] || 50;
-  const purityMultiplier = 0.7 + (purity / 100) * 0.6;
-  const totalRevenue = Math.round(price * quantity * purityMultiplier);
+  const totalRevenue = Math.round(price * quantity * purityMultiplier(getStockPurity(state, drugId)));
 
   state.cash += totalRevenue;
-  state.inventory[drugId] -= quantity;
-  if (state.inventory[drugId] <= 0) {
-    delete state.inventory[drugId];
-    // Clear cooked purity when all stock is sold
-    if (state.cookedPurity?.[drugId]) delete state.cookedPurity[drugId];
-  }
+  removeStock(state, drugId, quantity);
 
   // Capture avg cost before reducing cost basis (for P&L message)
   const cb = state.costBasis?.[drugId];
@@ -326,10 +441,21 @@ export function payDebt(state: GameState, amount: number) {
   };
 }
 
+/** When the shark starts warning you and when the enforcers show up */
+export function getLoanSharkThresholds(state: GameState): { warning: number; violence: number } {
+  const principal = state.loanPrincipal ?? LOAN_SHARK.initialDebt;
+  return {
+    warning: Math.max(LOAN_SHARK.warningThreshold, principal * 1.5),
+    violence: Math.max(LOAN_SHARK.violenceThreshold, principal * 2),
+  };
+}
+
 // ---- Actions: Borrow Loan ----
+/** Loan sharks will front half your net worth — enough to matter at any scale */
+export const MAX_LOAN = 250_000_000;
 export function getMaxLoan(state: GameState): number {
   const netWorth = getNetWorth(state);
-  return Math.min(Math.max(5000, Math.round(netWorth * 0.5)), 1_000_000);
+  return Math.min(Math.max(5000, Math.round(netWorth * 0.5)), MAX_LOAN);
 }
 
 export function getLoanInterestRate(state: GameState, amount: number): number {
@@ -347,8 +473,21 @@ export function borrowLoan(state: GameState, amount: number) {
   const interestRate = getLoanInterestRate(state, amount);
   state.cash += amount;
   state.debt = amount;
+  state.loanPrincipal = amount;
   state.currentInterestRate = interestRate;
   return { success: true, message: `Borrowed $${amount.toLocaleString()} at ${Math.round(interestRate * 100)}% daily interest. Don't be late.` };
+}
+
+/**
+ * Daily bank interest. Tiered so the bank is a safe place to park money, not an
+ * idle path to a billion: 1.5% on the first $100K, 0.5% up to $1M, 0.1% above.
+ */
+export function getBankInterest(balance: number): number {
+  if (balance <= 0) return 0;
+  const t1 = Math.min(balance, 100_000);
+  const t2 = clamp(balance - 100_000, 0, 900_000);
+  const t3 = Math.max(0, balance - 1_000_000);
+  return Math.round(t1 * 0.015 + t2 * 0.005 + t3 * 0.001);
 }
 
 export function depositBank(state: GameState, amount: number) {
@@ -497,6 +636,8 @@ export function hireTeammate(state: GameState, teammateTypeId: string) {
     drugQty: 0,
     earnings: 0,
     daysActive: 0,
+    tenure: 0,
+    unpaidDays: 0,
     status: 'idle',
   });
 
@@ -518,80 +659,77 @@ function getTransitDays(fromLocationId: string, toLocationId: string): number {
   return 3;
 }
 
-export function assignDrugsToTeammate(state: GameState, teammateId: string, drugId: string, qty: number) {
-  const tm = state.teammates.find(p => p.id === teammateId);
-  if (!tm) return { success: false, message: 'Teammate not found.' };
-  if (tm.status !== 'idle') return { success: false, message: `This teammate is ${tm.status}.` };
-  const owned = state.inventory[drugId] || 0;
-  if (qty > owned) return { success: false, message: "You don't have that much product." };
+/**
+ * Daily chance a teammate skips town with the cash they're holding. Uncollected
+ * earnings are the temptation; time on the payroll builds loyalty; missed
+ * payroll erodes it. Collecting often keeps your crew honest.
+ */
+export function getFlightRisk(tm: TeammateInstance): number {
+  const type = TEAMMATE_TYPES.find(t => t.id === tm.type);
+  if (!type || tm.status === 'fled' || tm.earnings < 500) return 0;
+  const base = (1 - type.loyalty) * 0.12;
+  const temptation = Math.min(3, 1 + tm.earnings / (type.hireCost * 10));
+  const tenure = Math.max(0.4, 1 - (tm.tenure || 0) * 0.02);
+  const unpaid = 1 + (tm.unpaidDays || 0);
+  return Math.min(0.5, base * temptation * tenure * unpaid);
+}
 
-  state.inventory[drugId] -= qty;
-  if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
-
-  // Reduce cost basis when giving drugs to teammates
+/** Hand product to a teammate: ships it if they're in another city */
+function giveProduct(state: GameState, tm: TeammateInstance, drugId: string, qty: number): string {
+  // Cost basis leaves with the product
   const cb = state.costBasis?.[drugId];
   if (cb && cb.totalQty > 0) {
     const avgCost = cb.totalCost / cb.totalQty;
-    cb.totalCost -= avgCost * qty;
+    cb.totalCost -= avgCost * Math.min(qty, cb.totalQty);
     cb.totalQty -= qty;
     if (cb.totalQty <= 0) delete state.costBasis[drugId];
   }
+  removeStock(state, drugId, qty);
 
   tm.drugId = drugId;
   tm.drugQty = qty;
-  tm.earnings = 0;
   tm.daysActive = 0;
+  const drugName = getDrugName(drugId);
 
-  // If player is in different city than teammate, goods need transit
   const transitDays = getTransitDays(state.location.id, tm.location);
   if (transitDays > 0) {
     tm.status = 'idle'; // stays idle until goods arrive
     tm.transitDays = transitDays;
     tm.transitFrom = state.location.id;
-    const drugName = getDrugName(drugId);
-    return { success: true, message: `Shipping ${qty} ${drugName} to ${tm.name}. Transit: ${transitDays} day${transitDays > 1 ? 's' : ''}.` };
+    return `Shipping ${qty} ${drugName} to ${tm.name}. Transit: ${transitDays} day${transitDays > 1 ? 's' : ''}.`;
   }
-
   tm.status = 'working';
-  const drugName = getDrugName(drugId);
-  return { success: true, message: `Gave ${qty} ${drugName} to ${tm.name}. They're on the streets.` };
+  return `Gave ${qty} ${drugName} to ${tm.name}. They're on the streets.`;
+}
+
+export function assignDrugsToTeammate(state: GameState, teammateId: string, drugId: string, qty: number) {
+  const tm = state.teammates.find(p => p.id === teammateId);
+  if (!tm) return { success: false, message: 'Teammate not found.' };
+  if (tm.status !== 'idle' || (tm.transitDays ?? 0) > 0) return { success: false, message: `This teammate is busy.` };
+  const owned = state.inventory[drugId] || 0;
+  if (qty < 1) return { success: false, message: 'Invalid quantity.' };
+  if (qty > owned) return { success: false, message: "You don't have that much product." };
+  return { success: true, message: giveProduct(state, tm, drugId, qty) };
 }
 
 // ---- Auto-Assign: distribute inventory evenly among idle teammates ----
 export function autoAssignTeammates(state: GameState) {
-  const idleTeammates = state.teammates.filter(p => p.status === 'idle');
+  const idleTeammates = state.teammates.filter(p => p.status === 'idle' && !(p.transitDays && p.transitDays > 0));
   if (idleTeammates.length === 0) return { success: false, message: 'No idle teammates.' };
 
   const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
   if (drugIds.length === 0) return { success: false, message: 'No drugs in inventory to assign.' };
 
-  let assigned = 0;
-  // Sort drugs by value (highest first) so best product goes out
-  const sortedDrugs = drugIds.sort((a, b) => {
-    const da = DRUGS.find(d => d.id === a);
-    const db = DRUGS.find(d => d.id === b);
-    return ((db?.maxPrice || 0) - (da?.maxPrice || 0));
-  });
+  // Best product goes out first
+  const sortedDrugs = drugIds.sort((a, b) => (getDrugById(b)?.maxPrice || 0) - (getDrugById(a)?.maxPrice || 0));
 
+  let assigned = 0;
   for (const tm of idleTeammates) {
-    // Find next drug with remaining inventory
     const drugId = sortedDrugs.find(id => (state.inventory[id] || 0) > 0);
     if (!drugId) break;
-
-    const qty = state.inventory[drugId];
-    // Give equal share (or all if last teammate)
     const remainingTeammates = idleTeammates.length - assigned;
-    const share = Math.max(1, Math.floor(qty / remainingTeammates));
-    const give = Math.min(share, state.inventory[drugId]);
-
-    state.inventory[drugId] -= give;
-    if (state.inventory[drugId] <= 0) delete state.inventory[drugId];
-
-    tm.drugId = drugId;
-    tm.drugQty = give;
-    tm.earnings = 0;
-    tm.daysActive = 0;
-    tm.status = 'working';
+    const give = Math.min(Math.max(1, Math.floor(state.inventory[drugId] / remainingTeammates)), state.inventory[drugId]);
+    giveProduct(state, tm, drugId, give);
     assigned++;
   }
 
@@ -805,7 +943,7 @@ function completeCook(state: GameState, job: CookJob): GameEvent {
     const heatGain = rand(10, 20) - upgrade.heatReduction;
     const damage = rand(10, 25);
     state.heat = clamp(state.heat + Math.max(1, heatGain), 0, 100);
-    state.health -= damage;
+    hurt(state, damage, 'Your lab blew up with you inside it.');
     if (state.stats) state.stats.cookDisasters = (state.stats.cookDisasters || 0) + 1;
 
     const details = [`Lost all product`, `-${damage} HP`, `+${Math.max(1, heatGain)} heat`];
@@ -848,12 +986,7 @@ function completeCook(state: GameState, job: CookJob): GameEvent {
   // Add drugs to inventory (check space)
   const space = getInventorySpace(state) - getPrecursorCount(state);
   const added = Math.min(actualYield, space);
-  if (added > 0) {
-    state.inventory[recipe.outputDrug] = (state.inventory[recipe.outputDrug] || 0) + added;
-    // Set cooked purity (overrides market purity for sells)
-    if (!state.cookedPurity) state.cookedPurity = {};
-    state.cookedPurity[recipe.outputDrug] = finalPurity;
-  }
+  addStock(state, recipe.outputDrug, added, finalPurity);
 
   // Heat from cooking
   const cookHeat = Math.max(1, getDifficultyHeat(recipe.difficulty) + Math.ceil(actualYield / 2) - upgrade.heatReduction);
@@ -972,6 +1105,14 @@ function processTeammates(state: GameState): GameEvent[] {
 
     tm.daysActive++;
 
+    // Payroll
+    if (state.cash >= tmType.dailyPay) {
+      state.cash -= tmType.dailyPay;
+      tm.unpaidDays = 0;
+    } else {
+      tm.unpaidDays = (tm.unpaidDays || 0) + 1;
+    }
+
     // Check if busted
     if (Math.random() < tmType.bustChance) {
       tm.status = 'busted';
@@ -981,8 +1122,7 @@ function processTeammates(state: GameState): GameEvent[] {
     }
 
     // Check loyalty / flee
-    const loyaltyCheck = tmType.loyalty - (tm.daysActive * 0.01);
-    if (Math.random() > loyaltyCheck && tm.earnings > 500) {
+    if (Math.random() < getFlightRisk(tm)) {
       tm.status = 'fled';
       tm.stolenEarnings = tm.earnings;
       tm.huntAvailable = true;
@@ -1005,11 +1145,10 @@ function processTeammates(state: GameState): GameEvent[] {
 
     tm.drugQty -= actualSell;
     tm.earnings += revenue - skimmed;
+  }
 
-    // Pay daily
-    if (state.cash >= tmType.dailyPay) {
-      state.cash -= tmType.dailyPay;
-    }
+  for (const tm of state.teammates) {
+    if (tm.status !== 'fled') tm.tenure = (tm.tenure || 0) + 1;
   }
 
   // Clean up busted teammates immediately; fled teammates only if hunt expired
@@ -1022,9 +1161,79 @@ function processTeammates(state: GameState): GameEvent[] {
   return messages;
 }
 
-// ---- NPC Dealer Interactions ----
-export function interactDealer(state: GameState, dealerId: string, action: string) {
-  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+// ---- Plugs (NPC dealers) ----
+// Lifecycle: neutral → (tribute) allied → trust builds with business → buy them
+// out, cut ties, or take them out. Fighting a plug's crew at their HQ and
+// winning makes their city your territory. Burned or attacked plugs turn
+// hostile: their crew jumps you in their city until you make peace or win.
+
+function getDealer(dealerId: string): NpcDealer | undefined {
+  return NPC_DEALERS.find(d => d.id === dealerId);
+}
+
+export function getPlugTrust(state: GameState, dealerId: string): number {
+  return state.dealers[dealerId]?.trust ?? 0;
+}
+
+function addTrust(state: GameState, dealerId: string, amount: number): void {
+  const rel = state.dealers[dealerId];
+  if (!rel) return;
+  rel.trust = clamp((rel.trust ?? 0) + amount, 0, 100);
+}
+
+/** Bulk price multiplier: the plug's base discount, sharpened by up to 10 points of trust */
+export function getBulkDiscount(state: GameState, dealer: NpcDealer): number {
+  return Math.max(0.4, dealer.bulkDiscount - getPlugTrust(state, dealer.id) * 0.001);
+}
+
+/** Most units a plug will front you — grows with trust */
+export function getMaxFront(state: GameState, dealer: NpcDealer): number {
+  const drug = getDrugById(dealer.specialDrug);
+  const unitPrice = state.prices[dealer.specialDrug] || drug?.minPrice || 1;
+  const credit = dealer.tributeCost * 20 * (1 + getPlugTrust(state, dealer.id) / 25);
+  return Math.max(5, Math.floor(credit / unitPrice));
+}
+
+export function getBuyoutCost(dealer: NpcDealer): number {
+  return dealer.tributeCost * PLUG_BUYOUT_MULTIPLIER;
+}
+
+/** Cost to make peace with a hostile plug */
+export function getPeaceCost(dealer: NpcDealer): number {
+  return dealer.tributeCost * 2;
+}
+
+function dealerCrew(dealer: NpcDealer, idPrefix: string, hpScale: number, description: string): EncounterType {
+  const hp = Math.round((80 + dealer.tributeCost / 100) * hpScale);
+  return {
+    id: `${idPrefix}${dealer.id}`,
+    name: `${dealer.name}'s Crew`,
+    emoji: dealer.emoji,
+    enemyHP: hp,
+    enemyDamage: 25,
+    enemyAccuracy: 0.6,
+    lootCash: { min: dealer.tributeCost, max: dealer.tributeCost * 3 },
+    fleeChance: 0.3,
+    bribeCost: 0,
+    description,
+  };
+}
+
+function startCombat(state: GameState, encounter: EncounterType, opener: string): void {
+  state.combat = {
+    encounter,
+    enemyHP: encounter.enemyHP,
+    enemyMaxHP: encounter.enemyHP,
+    playerTurn: true,
+    log: [opener],
+    resolved: false,
+    result: null,
+    fleeAttempts: 0,
+  };
+}
+
+export function interactDealer(state: GameState, dealerId: string, action: string): InteractResult {
+  const dealerData = getDealer(dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
   if (!rel) return { success: false, message: 'Unknown dealer.' };
@@ -1034,89 +1243,210 @@ export function interactDealer(state: GameState, dealerId: string, action: strin
     return { success: true, message: dialogue, status: rel.status };
   }
   if (action === 'confront') {
-    // Start confrontation — triggers combat with dealer
+    if (rel.status === 'defeated') return { success: false, message: 'This city is already yours.' };
+    if (state.location.id !== dealerData.location) return { success: false, message: `${dealerData.name} isn't here.` };
+    const betrayal = rel.status === 'allied';
+    if (betrayal) {
+      // You know where they sleep — their crew is caught off guard, but word travels
+      state.consignments = state.consignments.filter(c => c.dealerId !== dealerId);
+      for (const [id, other] of Object.entries(state.dealers)) {
+        if (id !== dealerId && other.status === 'allied') addTrust(state, id, -25);
+      }
+      state.heat = clamp(state.heat + 10, 0, 100);
+    }
     rel.status = 'hostile';
-    state.combat = {
-      encounter: {
-        id: `dealer_${dealerId}`,
-        name: `${dealerData.name}'s Crew`,
-        emoji: dealerData.emoji,
-        enemyHP: 80 + (dealerData.tributeCost / 100),
-        enemyDamage: 25,
-        enemyAccuracy: 0.6,
-        lootCash: { min: dealerData.tributeCost, max: dealerData.tributeCost * 3 },
-        fleeChance: 0.3,
-        bribeCost: 0,
-        description: `${dealerData.name} sends their crew after you!`,
-      },
-      enemyHP: 80 + (dealerData.tributeCost / 100),
-      enemyMaxHP: 80 + (dealerData.tributeCost / 100),
-      playerTurn: true,
-      log: [`${dealerData.name} sends their crew after you!`],
-      resolved: false,
-      result: null,
+    rel.trust = 0;
+    rel.lastInteraction = state.day;
+    const crew = dealerCrew(
+      dealerData, 'dealer_', betrayal ? 0.7 : 1,
+      betrayal ? `You turn on ${dealerData.name}. Their crew scrambles for their guns!` : `${dealerData.name} sends their crew after you!`,
+    );
+    startCombat(state, crew, crew.description);
+    return {
+      success: true,
+      combat: true,
+      message: betrayal
+        ? `You betrayed ${dealerData.name}! Other plugs heard about it. +10 heat.`
+        : `You confronted ${dealerData.name}! Their crew attacks!`,
     };
-    return { success: true, message: `You confronted ${dealerData.name}! Their crew attacks!`, combat: true };
   }
   return { success: false, message: 'Unknown action.' };
 }
 
 export function payTribute(state: GameState, dealerId: string, amount?: number) {
-  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  const dealerData = getDealer(dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
+  if (rel.status !== 'neutral') return { success: false, message: `${dealerData.name} isn't taking tribute right now.` };
   const cost = amount || dealerData.tributeCost;
   if (cost > state.cash) return { success: false, message: 'Not enough cash for tribute.' };
 
   state.cash -= cost;
   rel.status = 'allied';
   rel.lastInteraction = state.day;
+  rel.trust = Math.max(rel.trust ?? 0, 20);
   return { success: true, message: `Paid ${money(cost)} tribute to ${dealerData.name}. You're now allied.` };
 }
 
+/** Walk away from an allied plug on good terms */
+export function cutTies(state: GameState, dealerId: string): ActionResult {
+  const dealerData = getDealer(dealerId);
+  const rel = state.dealers[dealerId];
+  if (!dealerData || !rel) return { success: false, message: 'Unknown dealer.' };
+  if (rel.status !== 'allied') return { success: false, message: `You don't work with ${dealerData.name}.` };
+  if (state.consignments.some(c => c.dealerId === dealerId)) {
+    return { success: false, message: `Settle what you owe ${dealerData.name} before walking away.` };
+  }
+  rel.status = 'neutral';
+  rel.trust = 0;
+  rel.lastInteraction = state.day;
+  return { success: true, message: `You and ${dealerData.name} part ways. No hard feelings — for now.` };
+}
+
+/** Pay a hostile plug to stand down */
+export function makePeace(state: GameState, dealerId: string): ActionResult {
+  const dealerData = getDealer(dealerId);
+  const rel = state.dealers[dealerId];
+  if (!dealerData || !rel) return { success: false, message: 'Unknown dealer.' };
+  if (rel.status !== 'hostile') return { success: false, message: `You're not at war with ${dealerData.name}.` };
+  const cost = getPeaceCost(dealerData);
+  if (cost > state.cash) return { success: false, message: `${dealerData.name} wants ${money(cost)} to call it off.` };
+  state.cash -= cost;
+  rel.status = 'neutral';
+  rel.trust = 0;
+  rel.lastInteraction = state.day;
+  return { success: true, message: `Paid ${money(cost)}. ${dealerData.name} calls off the war.` };
+}
+
+/** Buy out a trusted ally — their city becomes yours without a shot fired */
+export function buyOutPlug(state: GameState, dealerId: string): ActionResult {
+  const dealerData = getDealer(dealerId);
+  const rel = state.dealers[dealerId];
+  if (!dealerData || !rel) return { success: false, message: 'Unknown dealer.' };
+  if (rel.status !== 'allied') return { success: false, message: `${dealerData.name} only sells to allies.` };
+  if (getPlugTrust(state, dealerId) < PLUG_BUYOUT_TRUST) {
+    return { success: false, message: `${dealerData.name} doesn't trust you enough yet (${getPlugTrust(state, dealerId)}/${PLUG_BUYOUT_TRUST}).` };
+  }
+  if (state.consignments.some(c => c.dealerId === dealerId)) {
+    return { success: false, message: `Settle your front with ${dealerData.name} first.` };
+  }
+  const cost = getBuyoutCost(dealerData);
+  if (cost > state.cash) return { success: false, message: `Buyout costs ${money(cost)}.` };
+  state.cash -= cost;
+  const msg = claimTerritory(state, dealerId);
+  return { success: true, message: `${dealerData.name} takes ${money(cost)} and retires to the coast. ${msg}` };
+}
+
+// ---- Territory ----
+export function getTerritoryLevel(state: GameState, locationId: string): TerritoryLevel | null {
+  const t = state.territories?.[locationId];
+  if (!t) return null;
+  return TERRITORY_LEVELS[clamp((t.level ?? 1) - 1, 0, TERRITORY_LEVELS.length - 1)];
+}
+
+/** Buy-price multiplier where you control the streets */
+export function getTerritoryDiscount(state: GameState, locationId: string): number {
+  return getTerritoryLevel(state, locationId)?.discount ?? 1;
+}
+
+export function getTerritoryIncome(state: GameState): number {
+  let total = 0;
+  for (const locId of Object.keys(state.territories || {})) {
+    total += getTerritoryLevel(state, locId)?.incomePerDay ?? 0;
+  }
+  return total;
+}
+
+/** Take over a plug's city (after beating their crew or buying them out) */
+export function claimTerritory(state: GameState, dealerId: string): string {
+  const dealerData = getDealer(dealerId);
+  if (!dealerData) return '';
+  const rel = state.dealers[dealerId];
+  rel.status = 'defeated';
+  rel.trust = 0;
+  rel.lastInteraction = state.day;
+  state.consignments = state.consignments.filter(c => c.dealerId !== dealerId);
+  const level = TERRITORY_LEVELS[0];
+  state.territories[dealerData.location] = { dealerId, discount: level.discount, level: 1, since: state.day };
+  const cityName = LOCATIONS.find(l => l.id === dealerData.location)?.name || dealerData.location;
+  state.eventsLog.push({ day: state.day, event: `Took over ${cityName}` });
+  return `${cityName} is your territory: ${Math.round((1 - level.discount) * 100)}% off buys there and ${money(level.incomePerDay)}/day.`;
+}
+
+/** Invest in a territory you're standing in */
+export function upgradeTerritory(state: GameState, locationId: string = state.location.id): ActionResult {
+  const t = state.territories?.[locationId];
+  if (!t) return { success: false, message: "You don't control this city." };
+  const next = TERRITORY_LEVELS.find(l => l.level === (t.level ?? 1) + 1);
+  if (!next) return { success: false, message: 'This territory is fully built out.' };
+  if (next.upgradeCost > state.cash) return { success: false, message: `Expanding to ${next.name} costs ${money(next.upgradeCost)}.` };
+  state.cash -= next.upgradeCost;
+  t.level = next.level;
+  t.discount = next.discount;
+  return { success: true, message: `Expanded to ${next.name}: ${money(next.incomePerDay)}/day, ${Math.round((1 - next.discount) * 100)}% off buys.` };
+}
+
+/** A rival chips away at your turf. Losing level 1 hands the city back to the plug's people. */
+export function loseTerritoryLevel(state: GameState, locationId: string): string {
+  const t = state.territories?.[locationId];
+  if (!t) return '';
+  const cityName = LOCATIONS.find(l => l.id === locationId)?.name || locationId;
+  const level = t.level ?? 1;
+  if (level > 1) {
+    t.level = level - 1;
+    t.discount = TERRITORY_LEVELS[t.level - 1].discount;
+    return `Your ${cityName} operation shrinks to ${TERRITORY_LEVELS[t.level - 1].name}.`;
+  }
+  delete state.territories[locationId];
+  const rel = state.dealers[t.dealerId];
+  if (rel) { rel.status = 'hostile'; rel.trust = 0; }
+  return `You lost ${cityName}. What's left of the old crew wants it back — they're hostile now.`;
+}
+
+/** You run every plug city */
+export function isKingpin(state: GameState): boolean {
+  return NPC_DEALERS.every(d => state.dealers[d.id]?.status === 'defeated' && state.territories?.[d.location]);
+}
+
 export function bulkDeal(state: GameState, dealerId: string, drugId: string, qty: number, action: string) {
-  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  const dealerData = getDealer(dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
   if (rel.status !== 'allied') return { success: false, message: 'You need to be allied to make bulk deals.' };
 
   const drug = DRUGS.find(d => d.id === drugId);
   if (!drug) return { success: false, message: 'Unknown drug.' };
+  if (qty < 1) return { success: false, message: 'Invalid quantity.' };
 
   const basePrice = state.prices[drugId];
-  const discountedPrice = Math.round(basePrice * dealerData.bulkDiscount);
 
   if (action === 'buy') {
+    const discount = getBulkDiscount(state, dealerData);
+    const discountedPrice = Math.round(basePrice * discount);
     const totalCost = discountedPrice * qty;
     const space = getInventorySpace(state);
     if (qty > space) return { success: false, message: 'Not enough inventory space!' };
     if (totalCost > state.cash) return { success: false, message: 'Not enough cash!' };
     state.cash -= totalCost;
-    state.inventory[drugId] = (state.inventory[drugId] || 0) + qty;
+    // Straight from the plug: source-grade product
+    addStock(state, drugId, qty, 85);
     state.totalBuys += totalCost;
-    // Cost basis tracking for bulk buys
     if (!state.costBasis[drugId]) state.costBasis[drugId] = { totalCost: 0, totalQty: 0 };
     state.costBasis[drugId].totalCost += totalCost;
     state.costBasis[drugId].totalQty += qty;
-    // Bulk trades use same sqrt(qty) heat scaling
     state.totalDrugsMoved += qty;
     const buyVolMult = getDrugVolumeHeatMultiplier(state.totalDrugsMoved);
     state.heat = clamp(state.heat + transactionHeat(qty, drug.heat, buyVolMult), 0, 100);
-    return { success: true, message: `Bulk bought ${qty} ${drug.name} from ${dealerData.name} at ${money(discountedPrice)} each (${Math.round((1 - dealerData.bulkDiscount) * 100)}% off!)` };
+    if (totalCost >= dealerData.tributeCost) addTrust(state, dealerId, 5);
+    return { success: true, message: `Bulk bought ${qty} ${drug.name} from ${dealerData.name} at ${money(discountedPrice)} each (${Math.round((1 - discount) * 100)}% off, 85% pure)` };
   }
   if (action === 'sell') {
+    // The plug takes product off your hands quietly: street price, no heat
     const owned = state.inventory[drugId] || 0;
     if (qty > owned) return { success: false, message: "You don't have that much!" };
-    const purity = state.cookedPurity?.[drugId] || state.purity?.[drugId] || 50;
-    const purityMultiplier = 0.7 + (purity / 100) * 0.6;
-    const totalRevenue = Math.round(discountedPrice * qty * purityMultiplier);
+    const totalRevenue = Math.round(basePrice * qty * purityMultiplier(getStockPurity(state, drugId)));
     state.cash += totalRevenue;
-    state.inventory[drugId] -= qty;
-    if (state.inventory[drugId] <= 0) {
-      delete state.inventory[drugId];
-      if (state.cookedPurity?.[drugId]) delete state.cookedPurity[drugId];
-    }
-    // Reduce cost basis for bulk sells
+    removeStock(state, drugId, qty);
     const cb = state.costBasis?.[drugId];
     if (cb && cb.totalQty > 0) {
       const avgCost = cb.totalCost / cb.totalQty;
@@ -1125,14 +1455,20 @@ export function bulkDeal(state: GameState, dealerId: string, drugId: string, qty
       if (cb.totalQty <= 0) delete state.costBasis[drugId];
     }
     state.totalSells += totalRevenue;
-    return { success: true, message: `Bulk sold ${qty} ${drug.name} to ${dealerData.name} for ${money(totalRevenue)}` };
+    state.totalProfit += totalRevenue;
+    if (state.stats) {
+      state.stats.totalRevenue += totalRevenue;
+      state.stats.drugsSold += qty;
+      state.stats.biggestTrade = Math.max(state.stats.biggestTrade, totalRevenue);
+    }
+    return { success: true, message: `Sold ${qty} ${drug.name} to ${dealerData.name} for ${money(totalRevenue)}. Quiet deal — no heat.` };
   }
   return { success: false, message: 'Unknown action.' };
 }
 
 // ---- Consignment / Fronting ----
 export function requestConsignment(state: GameState, dealerId: string, qty: number) {
-  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
+  const dealerData = getDealer(dealerId);
   if (!dealerData) return { success: false, message: 'Unknown dealer.' };
   const rel = state.dealers[dealerId];
   if (!rel || rel.status !== 'allied') return { success: false, message: 'Only allied dealers will front you product.' };
@@ -1145,9 +1481,8 @@ export function requestConsignment(state: GameState, dealerId: string, qty: numb
   const drug = DRUGS.find(d => d.id === dealerData.specialDrug);
   if (!drug) return { success: false, message: 'Unknown drug.' };
 
-  // Max qty based on tribute cost (dealer fronts up to 2x their tribute value in product)
   const unitPrice = state.prices[dealerData.specialDrug] || drug.minPrice;
-  const maxQty = Math.max(5, Math.floor((dealerData.tributeCost * 2) / unitPrice));
+  const maxQty = getMaxFront(state, dealerData);
   if (qty > maxQty) return { success: false, message: `${dealerData.name} will only front up to ${maxQty} units.` };
   if (qty < 1) return { success: false, message: 'Invalid quantity.' };
 
@@ -1159,7 +1494,11 @@ export function requestConsignment(state: GameState, dealerId: string, qty: numb
   const dueDay = state.day + 5;
 
   state.consignments.push({ dealerId, drugId: dealerData.specialDrug, qty, originalValue, dealerCut, dueDay });
-  state.inventory[dealerData.specialDrug] = (state.inventory[dealerData.specialDrug] || 0) + qty;
+  addStock(state, dealerData.specialDrug, qty, 85);
+  // Fronted product carries what you owe as its cost, so P&L reads true
+  if (!state.costBasis[drug.id]) state.costBasis[drug.id] = { totalCost: 0, totalQty: 0 };
+  state.costBasis[drug.id].totalCost += dealerCut;
+  state.costBasis[drug.id].totalQty += qty;
 
   return { success: true, message: `${dealerData.name} fronted you ${qty} ${drug.name}. Pay ${money(dealerCut)} by day ${dueDay}.` };
 }
@@ -1173,12 +1512,128 @@ export function repayConsignment(state: GameState, dealerId: string) {
 
   state.cash -= deal.dealerCut;
   state.consignments.splice(idx, 1);
+  const onTime = state.day <= deal.dueDay;
+  addTrust(state, dealerId, onTime ? 10 : 2);
 
-  const dealerData = NPC_DEALERS.find(d => d.id === dealerId);
-  return { success: true, message: `Paid ${money(deal.dealerCut)} to ${dealerData?.name || 'dealer'}. Consignment cleared.` };
+  const dealerData = getDealer(dealerId);
+  return { success: true, message: `Paid ${money(deal.dealerCut)} to ${dealerData?.name || 'dealer'}. ${onTime ? 'Trust +10.' : 'Late, but paid.'}` };
 }
 
 function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
+
+// ---- Day advance (shared by travel and stay) ----
+function updateSessionHighLow(state: GameState): void {
+  for (const drug of DRUGS) {
+    const price = state.prices[drug.id];
+    const hl = state.sessionHighLow[drug.id];
+    if (!hl) state.sessionHighLow[drug.id] = { high: price, low: price };
+    else { hl.high = Math.max(hl.high, price); hl.low = Math.min(hl.low, price); }
+  }
+}
+
+/** Load today's prices for the current city, honoring a fresh informant tip */
+function loadMarket(state: GameState): void {
+  const loc = state.location;
+  const market = advanceMarket(state, loc);
+  const tip = state.priceTips?.[loc.id];
+  if (tip && (state.day - tip.day) <= 3) {
+    market.level = { ...tip.prices };
+  }
+  if (state.priceTips) delete state.priceTips[loc.id];
+  state.prices = { ...market.level };
+  state.priceHistory = market.history;
+  state.purity = generatePurity(loc);
+  updateSessionHighLow(state);
+}
+
+/** Everything that happens overnight, wherever you are */
+function runOvernight(state: GameState, layingLow: boolean): GameEvent[] {
+  if (state.stats) {
+    state.stats.netWorthHistory.push({ day: state.day, value: getNetWorth(state) });
+    if (state.stats.netWorthHistory.length > 200) state.stats.netWorthHistory.shift();
+  }
+
+  loadMarket(state);
+
+  // Shark interest compounds until you owe 10x what you borrowed — then it's just enforcers
+  if (state.debt > 0) {
+    const cap = Math.max(state.debt, (state.loanPrincipal ?? LOAN_SHARK.initialDebt) * 10);
+    state.debt = Math.min(cap, Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate))));
+  }
+  state.bank += getBankInterest(state.bank);
+
+  const dailyIncome = getDailyPropertyIncome(state) + getTerritoryIncome(state);
+  if (dailyIncome > 0) {
+    state.cash += dailyIncome;
+    state.totalPropertyIncome += dailyIncome;
+  }
+
+  // Heat decays, but big territories draw attention of their own
+  let territoryHeat = 0;
+  for (const locId of Object.keys(state.territories || {})) territoryHeat += getTerritoryLevel(state, locId)?.heat ?? 0;
+  state.heat = clamp(state.heat - getHeatDecay(state.heat, layingLow) + Math.round(territoryHeat), 0, 100);
+
+  if (state.health > 0 && state.health < state.maxHealth) {
+    state.health = clamp(state.health + 3, 0, state.maxHealth);
+  }
+
+  // Heat-item diminishing returns wear off (one use every 5 days), so fixers
+  // stay useful in long games instead of being permanently halved
+  if (state.heatReduceUses > 0) state.heatReduceUses = Math.max(0, state.heatReduceUses - 0.2);
+
+  const teammateEvents = processTeammates(state);
+  const cookEvents = processCookJobs(state);
+  state.precursorPrices = generatePrecursorPrices(state.location);
+  return [...teammateEvents, ...cookEvents, ...processEvents(state)];
+}
+
+/** A hostile plug's crew may jump you in their city */
+function checkPlugAmbush(state: GameState): GameEvent | null {
+  if (state.combat) return null;
+  const dealer = NPC_DEALERS.find(d => d.location === state.location.id && state.dealers[d.id]?.status === 'hostile');
+  if (!dealer || Math.random() >= 0.35) return null;
+  const crew = dealerCrew(dealer, 'ambush_', 0.8, `${dealer.name}'s people spotted you. They want blood.`);
+  startCombat(state, crew, crew.description);
+  return { type: 'combat', title: `${crew.emoji} ${crew.name}`, message: crew.description, encounter: crew };
+}
+
+/** One-time announcements: net-worth milestones and running every plug city */
+function checkMilestones(state: GameState): GameEvent[] {
+  const events: GameEvent[] = [];
+  if (!state.milestones) state.milestones = [];
+  const netWorth = getNetWorth(state);
+  for (const m of MILESTONES) {
+    if (netWorth >= m.amount && !state.milestones.includes(m.amount)) {
+      state.milestones.push(m.amount);
+      state.eventsLog.push({ day: state.day, event: m.title });
+      events.push({ type: 'milestone', title: m.title, message: m.message, details: [`Net worth: ${money(netWorth)}`] });
+    }
+  }
+  if (!state.kingpin && isKingpin(state)) {
+    state.kingpin = true;
+    state.eventsLog.push({ day: state.day, event: 'Became Kingpin' });
+    events.push({
+      type: 'milestone',
+      title: '👑 KINGPIN',
+      message: 'Every plug on the map answers to you now. The world is your territory.',
+      details: ['+$1,000,000 score bonus'],
+    });
+  }
+  return events;
+}
+
+function checkGameOver(state: GameState): void {
+  if (state.mode === 'classic' && state.day > state.maxDays) {
+    state.gameOver = true;
+    state.gameOverReason = `Time's up! ${state.maxDays} days are over.`;
+    state.score = calculateScore(state);
+  }
+  if (state.health <= 0) {
+    state.gameOver = true;
+    state.gameOverReason = state.gameOverReason || 'You died on the streets.';
+    state.score = calculateScore(state);
+  }
+}
 
 // ---- Travel ----
 export function travel(state: GameState, locationId: string) {
@@ -1204,104 +1659,31 @@ export function travel(state: GameState, locationId: string) {
   state.location = newLocation;
   state.day += 1;
 
-  // Stats tracking
-  if (state.stats) {
-    state.stats.netWorthHistory.push({ day: state.day, value: getNetWorth(state) });
-    if (state.stats.netWorthHistory.length > 200) state.stats.netWorthHistory.shift();
-    if (!state.stats.citiesVisited.includes(newLocation.id)) {
-      state.stats.citiesVisited.push(newLocation.id);
-    }
+  if (state.stats && !state.stats.citiesVisited.includes(newLocation.id)) {
+    state.stats.citiesVisited.push(newLocation.id);
   }
 
-  // Price history
-  for (const drug of DRUGS) {
-    if (!state.priceHistory[drug.id]) state.priceHistory[drug.id] = [];
-    state.priceHistory[drug.id].push(state.prices[drug.id]);
-    if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
-  }
-
-  // New prices and purity — honor stored tips if available (intel from informants)
-  const tip = state.priceTips?.[newLocation.id];
-  if (tip && (state.day - tip.day) <= 3) {
-    state.prices = tip.prices;
-    delete state.priceTips[newLocation.id];
-  } else {
-    state.prices = generatePrices(newLocation);
-    delete state.priceTips?.[newLocation.id]; // expired tip
-  }
-  state.purity = generatePurity(newLocation);
-
-  // Update session high/low
-  for (const drug of DRUGS) {
-    const price = state.prices[drug.id];
-    if (!state.sessionHighLow[drug.id]) {
-      state.sessionHighLow[drug.id] = { high: price, low: price };
-    } else {
-      state.sessionHighLow[drug.id].high = Math.max(state.sessionHighLow[drug.id].high, price);
-      state.sessionHighLow[drug.id].low = Math.min(state.sessionHighLow[drug.id].low, price);
-    }
-  }
-
-  // Debt interest
-  if (state.debt > 0) {
-    state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
-  }
-
-  // Bank interest (1.5% daily, compounding)
-  if (state.bank > 0) {
-    state.bank = Math.round(state.bank * 1.015);
-  }
-
-  // Property income
-  const dailyIncome = getDailyPropertyIncome(state);
-  if (dailyIncome > 0) {
-    state.cash += dailyIncome;
-    state.totalPropertyIncome += dailyIncome;
-  }
-
-  // Heat decay (-7 per day)
-  state.heat = clamp(state.heat - 7, 0, 100);
-
-  // Natural health regen (+3 HP per day, only if alive)
-  if (state.health > 0 && state.health < state.maxHealth) {
-    state.health = clamp(state.health + 3, 0, state.maxHealth);
-  }
+  const events = runOvernight(state, false);
 
   // Heat from traveling with large inventory (>50% capacity = +1 heat)
-  const totalInventory = Object.values(state.inventory).reduce((s, q) => s + q, 0);
-  if (totalInventory > state.inventorySize * 0.5) {
+  if (getInventoryCount(state) > state.inventorySize * 0.5) {
     state.heat = clamp(state.heat + 1, 0, 100);
   }
 
   // Properties attract heat — only the largest holdings
-  const propValue = getPropertyValue(state);
-  if (propValue >= 500000) {
+  if (getPropertyValue(state) >= 500000) {
     state.heat = clamp(state.heat + 2, 0, 100);
   }
-
-  // Process teammates
-  const teammateEvents = processTeammates(state);
-
-  // Process cook jobs
-  const cookEvents = processCookJobs(state);
-
-  // Generate precursor prices for new location
-  state.precursorPrices = generatePrecursorPrices(newLocation);
-
-  // Process random events
-  const events = [...teammateEvents, ...cookEvents, ...processEvents(state)];
 
   // Consignment transport risk — carrying fronted product while traveling at high heat
   if (state.consignments && state.consignments.length > 0 && state.heat >= 40) {
     const interceptChance = (state.heat / 100) * 0.15; // up to 15% at max heat
     if (Math.random() < interceptChance) {
-      // Lose some consignment drugs from inventory (intercepted in transit)
-      const deal = state.consignments[0]; // first active consignment
+      const deal = state.consignments[0];
       const heldQty = state.inventory[deal.drugId] || 0;
       if (heldQty > 0) {
         const seized = Math.max(1, Math.ceil(heldQty * 0.3));
-        state.inventory[deal.drugId] -= seized;
-        if (state.inventory[deal.drugId] <= 0) delete state.inventory[deal.drugId];
+        removeStock(state, deal.drugId, seized);
         const drugName = getDrugName(deal.drugId);
         events.push({
           type: 'consignment_intercept',
@@ -1314,24 +1696,11 @@ export function travel(state: GameState, locationId: string) {
     }
   }
 
-  // Check combat encounter
-  const combatEvent = checkCombatEncounter(state);
-  if (combatEvent) {
-    events.push(combatEvent);
-  }
+  const combatEvent = checkCombatEncounter(state) || checkPlugAmbush(state);
+  if (combatEvent) events.push(combatEvent);
+  events.push(...checkMilestones(state));
 
-  // Game over checks
-  if (state.mode === 'classic' && state.day > state.maxDays) {
-    state.gameOver = true;
-    state.gameOverReason = "Time's up! 30 days are over.";
-    state.score = calculateScore(state);
-  }
-  if (state.health <= 0) {
-    state.gameOver = true;
-    state.gameOverReason = 'You died on the streets.';
-    state.score = calculateScore(state);
-  }
-
+  checkGameOver(state);
   state.highestCash = Math.max(state.highestCash, state.cash);
   const flavorMessage = getFlavorMessage('travel', newLocation.id, newLocation.name);
   return { success: true, events, flavorMessage };
@@ -1341,75 +1710,12 @@ export function travel(state: GameState, locationId: string) {
 export function stayNight(state: GameState) {
   state.day += 1;
 
-  // Track consecutive days in this city
   if (!state.cityDays) state.cityDays = {};
   state.cityDays[state.location.id] = (state.cityDays[state.location.id] || 0) + 1;
+  if (state.stats) state.stats.daysInCity = (state.stats.daysInCity || 0) + 1;
 
-  // Stats tracking
-  if (state.stats) {
-    state.stats.daysInCity = (state.stats.daysInCity || 0) + 1;
-    state.stats.netWorthHistory.push({ day: state.day, value: getNetWorth(state) });
-    if (state.stats.netWorthHistory.length > 200) state.stats.netWorthHistory.shift();
-  }
-
-  // Price history
-  for (const drug of DRUGS) {
-    if (!state.priceHistory[drug.id]) state.priceHistory[drug.id] = [];
-    state.priceHistory[drug.id].push(state.prices[drug.id]);
-    if (state.priceHistory[drug.id].length > 30) state.priceHistory[drug.id].shift();
-  }
-
-  // Regenerate prices and purity (same location, new day)
-  state.prices = generatePrices(state.location);
-  state.purity = generatePurity(state.location);
-
-  // Update session high/low
-  for (const drug of DRUGS) {
-    const price = state.prices[drug.id];
-    if (!state.sessionHighLow[drug.id]) {
-      state.sessionHighLow[drug.id] = { high: price, low: price };
-    } else {
-      state.sessionHighLow[drug.id].high = Math.max(state.sessionHighLow[drug.id].high, price);
-      state.sessionHighLow[drug.id].low = Math.min(state.sessionHighLow[drug.id].low, price);
-    }
-  }
-
-  // Debt interest
-  if (state.debt > 0) {
-    state.debt = Math.round(state.debt * (1 + (state.currentInterestRate || LOAN_SHARK.interestRate)));
-  }
-
-  // Bank interest (1.5% daily, compounding)
-  if (state.bank > 0) {
-    state.bank = Math.round(state.bank * 1.015);
-  }
-
-  // Property income
-  const dailyIncome = getDailyPropertyIncome(state);
-  if (dailyIncome > 0) {
-    state.cash += dailyIncome;
-    state.totalPropertyIncome += dailyIncome;
-  }
-
-  // Heat decay (-7 per day)
-  state.heat = clamp(state.heat - 7, 0, 100);
-
-  // Natural health regen (+3 HP per day, only if alive)
-  if (state.health > 0 && state.health < state.maxHealth) {
-    state.health = clamp(state.health + 3, 0, state.maxHealth);
-  }
-
-  // Process teammates
-  const teammateEvents = processTeammates(state);
-
-  // Process cook jobs
-  const cookEvents = processCookJobs(state);
-
-  // Regenerate precursor prices
-  state.precursorPrices = generatePrecursorPrices(state.location);
-
-  // Random events (but no combat when staying put — you're laying low)
-  const events = [...teammateEvents, ...cookEvents, ...processEvents(state)];
+  // Random events, but no random street encounters — you're laying low
+  const events = runOvernight(state, true);
 
   // City-specific stay events — probability increases with consecutive days
   const daysHere = state.cityDays?.[state.location.id] || 0;
@@ -1429,7 +1735,6 @@ export function stayNight(state: GameState) {
         if (ce.choices && ce.choices.length > 0) {
           cityEvent.choices = ce.choices.map(c => ({ label: c.label, effect: c.effect }));
         } else if (ce.effect) {
-          // Auto-apply non-choice city events
           const result = applyEventChoice(state, ce.effect);
           cityEvent.details = [result.message];
         }
@@ -1438,21 +1743,26 @@ export function stayNight(state: GameState) {
     }
   }
 
-  // Game over checks
-  if (state.mode === 'classic' && state.day > state.maxDays) {
-    state.gameOver = true;
-    state.gameOverReason = "Time's up! 30 days are over.";
-    state.score = calculateScore(state);
-  }
-  if (state.health <= 0) {
-    state.gameOver = true;
-    state.gameOverReason = 'You died on the streets.';
-    state.score = calculateScore(state);
-  }
+  // A plug you're at war with still knows where you sleep
+  const ambush = checkPlugAmbush(state);
+  if (ambush) events.push(ambush);
+  events.push(...checkMilestones(state));
 
+  checkGameOver(state);
   state.highestCash = Math.max(state.highestCash, state.cash);
   const flavorMessage = pick(FLAVOR_MESSAGES.stayNight)(state.location.name);
   return { success: true, events, flavorMessage };
+}
+
+/** End the run on your own terms and bank the score */
+export function retire(state: GameState): ActionResult {
+  if (state.gameOver) return { success: false, message: 'The game is already over.' };
+  if (state.combat) return { success: false, message: "You can't retire in the middle of a fight." };
+  state.retired = true;
+  state.gameOver = true;
+  state.gameOverReason = `You walked away on day ${state.day} with ${money(getNetWorth(state))}.`;
+  state.score = calculateScore(state);
+  return { success: true, message: state.gameOverReason };
 }
 
 // ---- Combat ----
@@ -1492,17 +1802,7 @@ function checkCombatEncounter(state: GameState): GameEvent | null {
   }
 
   const encounter = pick(weighted);
-
-  // Create combat state
-  state.combat = {
-    encounter: encounter,
-    enemyHP: encounter.enemyHP,
-    enemyMaxHP: encounter.enemyHP,
-    playerTurn: true,
-    log: [encounter.description],
-    resolved: false,
-    result: null,
-  };
+  startCombat(state, encounter, encounter.description);
 
   return {
     type: 'combat',
@@ -1512,7 +1812,18 @@ function checkCombatEncounter(state: GameState): GameEvent | null {
   };
 }
 
-export function combatAction(state: GameState, action: string) {
+/** Law enforcement takes surrenders and bribes; crews and cartels just take your stuff */
+function isLawEncounter(enc: EncounterType): boolean {
+  return enc.bribeCost > 0;
+}
+
+/** Escape odds: the encounter's base chance, +15 points for every failed attempt */
+export function getFleeChance(state: GameState): number {
+  if (!state.combat) return 0;
+  return Math.min(0.95, state.combat.encounter.fleeChance + (state.combat.fleeAttempts || 0) * 0.15);
+}
+
+export function combatAction(state: GameState, action: string): CombatActionResult | null {
   if (!state.combat || state.combat.resolved) return null;
 
   const combat = state.combat;
@@ -1545,7 +1856,16 @@ export function combatAction(state: GameState, action: string) {
         const loot = rand(enc.lootCash.min, enc.lootCash.max);
         state.cash += loot;
         state.kills++;
+        if (state.stats) state.stats.combatsWon = (state.stats.combatsWon || 0) + 1;
         log.push(`Enemy down! Looted $${loot.toLocaleString()}.`);
+        // Beating a plug's crew at their HQ takes their city
+        if (enc.id.startsWith('dealer_')) {
+          const dealerId = enc.id.slice('dealer_'.length);
+          if (state.dealers[dealerId]) {
+            state.dealersKilled = (state.dealersKilled || 0) + 1;
+            log.push(claimTerritory(state, dealerId));
+          }
+        }
         combat.log.push(...log);
         const encounter = combat.encounter;
         state.combat = null;
@@ -1582,14 +1902,16 @@ export function combatAction(state: GameState, action: string) {
     }
 
     case 'run': {
-      if (Math.random() < enc.fleeChance) {
+      if (Math.random() < getFleeChance(state)) {
         combat.resolved = true;
         combat.result = 'fled';
         log.push("You got away!");
+        if (state.stats) state.stats.combatsFled = (state.stats.combatsFled || 0) + 1;
         combat.log.push(...log);
         state.combat = null;
         return { result: 'fled', log };
       } else {
+        combat.fleeAttempts = (combat.fleeAttempts || 0) + 1;
         log.push("Couldn't escape!");
         // Enemy gets a free hit
         if (Math.random() < enc.enemyAccuracy) {
@@ -1634,6 +1956,27 @@ export function combatAction(state: GameState, action: string) {
       combat.log.push(...log);
       state.combat = null;
       return { result: 'bribed', log };
+    }
+
+    case 'surrender': {
+      // Give up the stash (and some cash) instead of your life
+      const lostUnits = getInventoryCount(state);
+      const law = isLawEncounter(enc);
+      const cashLost = Math.round(state.cash * (law ? 0.15 : 0.25));
+      state.inventory = {};
+      state.stockPurity = {};
+      state.costBasis = {};
+      state.cash -= cashLost;
+      if (law) state.heat = clamp(state.heat - 15, 0, 100);
+      if (state.stats) state.stats.combatsLost = (state.stats.combatsLost || 0) + 1;
+      combat.resolved = true;
+      combat.result = 'surrendered';
+      log.push(law
+        ? `You put your hands up. They seized ${lostUnits} units and fined you ${money(cashLost)}. Released with a warning. -15 heat.`
+        : `You hand over ${lostUnits} units and ${money(cashLost)}. They let you walk.`);
+      combat.log.push(...log);
+      state.combat = null;
+      return { result: 'surrendered', log };
     }
 
     default:
@@ -1686,33 +2029,49 @@ function processEvents(state: GameState): GameEvent[] {
         message: `You owe ${dealerName} ${money(deal.dealerCut)} for fronted product. Pay up before things get ugly.`,
       });
     } else if (daysOverdue >= 3) {
-      // Alliance broken — dealer goes hostile
+      // Alliance broken — dealer goes hostile and their crew will come looking
       if (state.dealers[deal.dealerId]) {
         state.dealers[deal.dealerId].status = 'hostile';
-      }
-      // Remove territory
-      if (dealerData) {
-        delete state.territories[dealerData.location];
+        state.dealers[deal.dealerId].trust = 0;
       }
       state.heat = clamp(state.heat + 15, 0, 100);
       state.consignments.splice(i, 1);
       triggered.push({
         type: 'consignment_default',
         title: `${dealerData?.emoji || '💀'} ${dealerName} — BETRAYED`,
-        message: `You burned ${dealerName} on a consignment deal. Alliance broken. Territory lost. +15 heat.`,
+        message: `You burned ${dealerName} on a consignment deal. Alliance broken — their crew will hunt you in ${LOCATIONS.find(l => l.id === dealerData?.location)?.name || 'their city'}. +15 heat.`,
       });
     }
   }
 
-  // Loan shark — respects grace period after payments
+  // Loan shark — respects grace period after payments. Thresholds scale with
+  // what you borrowed. Enforcers would rather have your cash than your corpse:
+  // they shake you down first and only beat you when you can't cover it.
+  const { warning, violence } = getLoanSharkThresholds(state);
   if (state.loanGraceDays > 0) {
     state.loanGraceDays--;
-  } else if (state.debt > LOAN_SHARK.violenceThreshold) {
-    const damage = rand(10, 25);
-    state.health -= damage;
-    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: `${LOAN_SHARK.messages.violent} (-${damage} HP)` });
-  } else if (state.debt > LOAN_SHARK.warningThreshold) {
-    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.warning });
+  } else if (state.debt > violence) {
+    const owed = state.debt;
+    const seized = Math.min(owed, Math.floor(state.cash * 0.6));
+    state.cash -= seized;
+    state.debt -= seized;
+    const details: string[] = [];
+    if (seized > 0) details.push(`They took ${money(seized)} toward your debt.`);
+    if (state.debt <= 0) {
+      state.loansRepaid = (state.loansRepaid || 0) + 1;
+      state.currentInterestRate = null;
+      details.push('Debt cleared.');
+    } else if (seized < owed * 0.25) {
+      const damage = rand(10, 25);
+      hurt(state, damage, "The loan shark's enforcers beat you to death.");
+      details.push(`-${damage} HP. Still owe ${money(state.debt)}.`);
+    } else {
+      details.push(`Still owe ${money(state.debt)}.`);
+    }
+    state.loanGraceDays = 2;
+    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.violent, details });
+  } else if (state.debt > warning) {
+    triggered.push({ type: 'loan_shark', title: '🦈 LOAN SHARK', message: LOAN_SHARK.messages.warning, details: [`You owe ${money(state.debt)}. Enforcers come at ${money(violence)}.`] });
   }
 
   // Random events (one per day max)
@@ -1747,15 +2106,29 @@ function processEvents(state: GameState): GameEvent[] {
     }
   }
 
-  // Wealth events ("Mo Money Mo Problems") — one per day max, after random events
-  // Probability scales with net worth: base 12% + linear increase, capped at 40%
+  // Turf war — rivals test your territories (bigger operations, more targets)
+  if (!hadRandomEvent) {
+    const turf = checkTurfWar(state);
+    if (turf) {
+      triggered.push(turf);
+      hadRandomEvent = true;
+    }
+  }
+
+  // Wealth events ("Mo Money Mo Problems") — one per day max, after random events.
+  // Odds and severity follow getWealthPressure() smoothly; each event fades in
+  // over the order of magnitude above its threshold instead of switching on.
   if (!hadRandomEvent) {
     const netWorth = getNetWorth(state);
-    if (netWorth >= 50000) {
-      const eligible = WEALTH_EVENTS.filter(e => netWorth >= e.minNetWorth);
-      const prob = Math.min(0.40, 0.12 + (netWorth / 10_000_000) * 0.28);
-      if (eligible.length > 0 && Math.random() < prob) {
-        const wealthEvent = pick(eligible);
+    const pressure = getWealthPressure(netWorth);
+    if (pressure > 0 && Math.random() < getWealthEventChance(netWorth)) {
+      const weighted = WEALTH_EVENTS
+        .map(e => ({ e, w: clamp(Math.log10(netWorth / e.minNetWorth), 0, 1) }))
+        .filter(x => x.w > 0);
+      const total = weighted.reduce((sum, x) => sum + x.w, 0);
+      if (total > 0) {
+        let roll = Math.random() * total;
+        const wealthEvent = (weighted.find(x => (roll -= x.w) < 0) || weighted[weighted.length - 1]).e;
         const result = applyWealthEvent(state, wealthEvent, netWorth);
         if (result) {
           triggered.push(result);
@@ -1766,6 +2139,46 @@ function processEvents(state: GameState): GameEvent[] {
   }
 
   return triggered;
+}
+
+/**
+ * How much attention your money draws: 0 at $50K, 1 at $1B, on a log scale.
+ * Drives both how often wealth events land and how hard they hit.
+ */
+export function getWealthPressure(netWorth: number): number {
+  if (netWorth <= 50_000) return 0;
+  return clamp(Math.log10(netWorth / 50_000) / Math.log10(1_000_000_000 / 50_000), 0, 1);
+}
+
+/** Daily wealth-event odds: ~6% at $100K, ~10% at $1M, ~13% at $10M, 20% at $1B */
+export function getWealthEventChance(netWorth: number): number {
+  const p = getWealthPressure(netWorth);
+  return p > 0 ? 0.05 + 0.15 * p : 0;
+}
+
+function checkTurfWar(state: GameState): GameEvent | null {
+  const owned = Object.keys(state.territories || {});
+  if (owned.length === 0) return null;
+  const weightOf = (id: string) => getTerritoryLevel(state, id)?.level ?? 1;
+  const totalLevels = owned.reduce((sum, id) => sum + weightOf(id), 0);
+  if (Math.random() >= Math.min(0.2, totalLevels * 0.006)) return null;
+
+  let roll = Math.random() * totalLevels;
+  const locationId = owned.find(id => (roll -= weightOf(id)) < 0) || owned[0];
+  const level = getTerritoryLevel(state, locationId)!;
+  const cityName = LOCATIONS.find(l => l.id === locationId)?.name || locationId;
+  const muscle = level.incomePerDay;
+  const payoff = level.incomePerDay * 3;
+  return {
+    type: 'turf_war',
+    title: `⚔️ TURF WAR — ${cityName.toUpperCase()}`,
+    message: `A rival crew is moving on your ${level.name} in ${cityName}. How do you answer?`,
+    choices: [
+      { label: `Send muscle (${money(muscle)}, 75% hold)`, effect: 'turf_fight', params: { locationId, cost: muscle } },
+      { label: `Pay them off (${money(payoff)})`, effect: 'turf_pay', params: { locationId, cost: payoff } },
+      { label: 'Let it go', effect: 'turf_yield', params: { locationId } },
+    ],
+  };
 }
 
 function applyGovernmentStrike(state: GameState, strike: GovernmentStrikeEvent, isUSA: boolean): { seizedProperty?: string } {
@@ -1782,7 +2195,7 @@ function applyGovernmentStrike(state: GameState, strike: GovernmentStrikeEvent, 
   }
   const cashLost = Math.round(state.cash * strike.cashLoss);
   state.cash -= cashLost;
-  state.health = clamp(state.health - strike.healthLoss, 0, 100);
+  hurt(state, strike.healthLoss, 'Killed in a federal raid.');
   // US strikes reduce less heat (smaller operations), international reduce more
   const heatReduction = isUSA ? 20 : 40;
   state.heat = clamp(state.heat - heatReduction, 0, 100);
@@ -1847,7 +2260,7 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
       result.message = event.message!;
       const otherLocs = LOCATIONS.filter(l => l.id !== state.location.id);
       const tipLoc = pick(otherLocs);
-      const tipPrices = generatePrices(tipLoc);
+      const tipPrices = peekPrices(state, tipLoc);
       // Store tipped prices so they're honored when player actually travels there
       state.priceTips[tipLoc.id] = { prices: tipPrices, day: state.day };
       let bestDeal = null, bestProfit = 0;
@@ -1863,7 +2276,7 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
       if (space <= 0) return null;
       const freeDrug = pick(DRUGS.filter(d => d.category !== 'extreme'));
       const qty = clamp(rand((event.amount as { min: number; max: number }).min, (event.amount as { min: number; max: number }).max), 1, space);
-      state.inventory[freeDrug.id] = (state.inventory[freeDrug.id] || 0) + qty;
+      addStock(state, freeDrug.id, qty);
       result.message = event.getMessage ? event.getMessage(freeDrug) : event.message!;
       result.details.push(`+${qty} ${freeDrug.name}`);
       break;
@@ -1941,20 +2354,21 @@ export function applyRandomEvent(state: GameState, event: RandomEvent) {
 export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?: number) {
   const result: { type: string; title: string; message: string; details: string[] } = { type: 'wealth_event', title: event.title, message: event.message, details: [] };
 
-  // Scale drain amounts with net worth tiers
+  // Severity grows smoothly with wealth (1x at $50K → 2x at $1B), with hard caps
+  // so no single event can wipe out a run
   const nw = netWorth ?? getNetWorth(state);
-  const drainScale = nw >= 10_000_000 ? 3 : nw >= 1_000_000 ? 2 : nw >= 100_000 ? 1.5 : 1;
+  const drainScale = 1 + getWealthPressure(nw);
 
   switch (event.effect) {
     case 'cash_drain': {
-      let drain = Math.round(state.cash * event.drainPct! * drainScale);
-      if (event.minDrain) drain = Math.max(drain, Math.min(event.minDrain, state.cash));
+      let drain = Math.round(state.cash * Math.min(0.35, event.drainPct! * drainScale));
+      if (event.minDrain) drain = Math.max(drain, Math.min(event.minDrain, Math.round(state.cash * 0.35)));
       state.cash = Math.max(0, state.cash - drain);
       result.details.push(`Lost $${drain.toLocaleString()} cash.`);
       break;
     }
     case 'bank_drain': {
-      const drain = Math.round(state.bank * event.drainPct! * drainScale);
+      const drain = Math.round(state.bank * Math.min(0.25, event.drainPct! * drainScale));
       state.bank = Math.max(0, state.bank - drain);
       result.details.push(`$${drain.toLocaleString()} frozen from bank account.`);
       break;
@@ -1963,7 +2377,7 @@ export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?
       const drugIds = Object.keys(state.inventory).filter(id => state.inventory[id] > 0);
       if (drugIds.length === 0) return null;
       let totalLost = 0;
-      const scaledLossPct = Math.min(event.lossPct! * drainScale, 0.8);
+      const scaledLossPct = Math.min(event.lossPct! * drainScale, 0.5);
       for (const drugId of drugIds) {
         const qty = state.inventory[drugId];
         const lose = Math.max(1, Math.round(qty * scaledLossPct));
@@ -1981,7 +2395,7 @@ export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?
     }
     case 'heat_spike_damage': {
       state.heat = clamp(state.heat + event.heatAmount!, 0, 100);
-      state.health = clamp(state.health - event.healthLoss!, 0, state.maxHealth);
+      hurt(state, event.healthLoss!, 'The stress of the empire finally killed you.');
       result.details.push(`Federal heat +${event.heatAmount!}. Lost ${event.healthLoss!} HP from stress.`);
       break;
     }
@@ -2003,14 +2417,19 @@ export function applyWealthEvent(state: GameState, event: WealthEvent, netWorth?
       for (const dealerId of Object.keys(state.dealers)) {
         if (state.dealers[dealerId].status === 'allied') {
           state.dealers[dealerId].status = 'hostile';
+          state.dealers[dealerId].trust = 0;
           lostCount++;
         }
       }
-      // Lose all territories
-      const lostTerritories = Object.keys(state.territories).length;
-      state.territories = {};
-      if (lostCount === 0 && lostTerritories === 0) return null;
-      result.details.push(`Lost ${lostCount} alliance${lostCount !== 1 ? 's' : ''} and ${lostTerritories} territor${lostTerritories !== 1 ? 'ies' : 'y'}.`);
+      state.consignments = state.consignments.filter(c => state.dealers[c.dealerId]?.status === 'allied');
+      // Your weakest territory gets hit
+      const owned = Object.keys(state.territories);
+      if (owned.length > 0) {
+        const weakest = owned.sort((a, b) => (state.territories[a].level ?? 1) - (state.territories[b].level ?? 1))[0];
+        result.details.push(loseTerritoryLevel(state, weakest));
+      }
+      if (lostCount === 0 && owned.length === 0) return null;
+      if (lostCount > 0) result.details.push(`Lost ${lostCount} alliance${lostCount !== 1 ? 's' : ''}.`);
       break;
     }
     default:
@@ -2037,7 +2456,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       const space = getInventorySpace(state);
       const actual = Math.min(qty, space);
       if (actual > 0) {
-        state.inventory[drug.id] = (state.inventory[drug.id] || 0) + actual;
+        addStock(state, drug.id, actual);
       }
       return { message: actual > 0 ? `Score! Got ${actual} ${drug.name} for cheap.` : 'Deal fell through — no space.' };
     }
@@ -2051,8 +2470,9 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       if (alliedIds.length > 0) {
         const lostId = pick(alliedIds);
         state.dealers[lostId].status = 'hostile';
+        state.dealers[lostId].trust = 0;
+        state.consignments = state.consignments.filter(c => c.dealerId !== lostId);
         const dealer = NPC_DEALERS.find(d => d.id === lostId);
-        delete state.territories[dealer?.location || ''];
         return { message: `You ratted them out. -25 heat, but ${dealer?.name || 'a dealer'} found out — alliance broken.` };
       }
       return { message: 'You snitched to the feds. -25 heat.' };
@@ -2106,7 +2526,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       const qty = rand(2, 6);
       const space = getInventorySpace(state);
       const actual = Math.min(qty, space);
-      if (actual > 0) state.inventory[drug.id] = (state.inventory[drug.id] || 0) + actual;
+      if (actual > 0) addStock(state, drug.id, actual);
       return { message: actual > 0 ? `Found ${actual} ${drug.name} inside! Free product!` : 'Package had drugs but you had no space.' };
     }
     case 'package_sell': {
@@ -2161,7 +2581,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
         const otherCities = LOCATIONS.filter(l => l.id !== state.location.id);
         let bestProfit = 0, bestDrug = '', bestCityName = '', bestPrice = 0, bestCityId = '';
         for (const loc of otherCities) {
-          const locPrices = generatePrices(loc);
+          const locPrices = peekPrices(state, loc);
           for (const drugId of heldDrugs) {
             const profit = locPrices[drugId] - state.prices[drugId];
             if (profit > bestProfit) {
@@ -2189,10 +2609,16 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       state.heat = 0;
       // Break all alliances
       for (const id of Object.keys(state.dealers)) {
-        if (state.dealers[id].status === 'allied') state.dealers[id].status = 'neutral';
+        if (state.dealers[id].status === 'allied') { state.dealers[id].status = 'neutral'; state.dealers[id].trust = 0; }
+      }
+      state.consignments = [];
+      // Your old crews keep your cities warm — but a new identity can't run them
+      for (const locId of Object.keys(state.territories)) {
+        const rel = state.dealers[state.territories[locId].dealerId];
+        if (rel) rel.status = 'hostile';
       }
       state.territories = {};
-      return { message: 'You took the deal. New identity, zero heat. But you lost half your cash and all alliances.' };
+      return { message: 'You took the deal. New identity, zero heat. But you lost half your cash, all alliances, and every territory.' };
     }
     case 'witness_protection_refuse': {
       state.heat = clamp(state.heat + 5, 0, 100);
@@ -2252,6 +2678,25 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
     case 'abandoned_car_walk': {
       return { message: 'You kept walking. Street smarts saved you... or cost you a fortune.' };
     }
+    // ---- Turf war ----
+    case 'turf_fight': {
+      const cost = Math.min(params?.cost ?? 0, state.cash);
+      state.cash -= cost;
+      if (Math.random() < 0.75) {
+        state.heat = clamp(state.heat + 3, 0, 100);
+        return { message: `Your crew held the line. Spent ${money(cost)}. +3 heat.` };
+      }
+      return { message: `Your crew got pushed back. ${loseTerritoryLevel(state, params?.locationId)}` };
+    }
+    case 'turf_pay': {
+      const cost = params?.cost ?? 0;
+      if (cost > state.cash) return { message: `You couldn't cover it. ${loseTerritoryLevel(state, params?.locationId)}` };
+      state.cash -= cost;
+      return { message: `Paid ${money(cost)}. The rivals take the money and move along.` };
+    }
+    case 'turf_yield': {
+      return { message: loseTerritoryLevel(state, params?.locationId) };
+    }
     // ---- City stay event effects ----
     case 'city_miami_network': {
       // Temporarily reduce next buy price — we simulate by giving cash bonus
@@ -2265,7 +2710,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       const qty = rand(2, 5);
       const space = getInventorySpace(state);
       const actual = Math.min(qty, space);
-      if (actual > 0) state.inventory[drug.id] = (state.inventory[drug.id] || 0) + actual;
+      if (actual > 0) addStock(state, drug.id, actual);
       return { message: actual > 0 ? `Wild night! +5 heat but found ${actual} ${drug.name}.` : 'Great party but no room to carry anything back. +5 heat.' };
     }
     case 'city_nyc_tip': {
@@ -2281,7 +2726,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       const qty = rand(5, 10);
       const space = getInventorySpace(state);
       const actual = Math.min(qty, space);
-      if (actual > 0) state.inventory[drug.id] = (state.inventory[drug.id] || 0) + actual;
+      if (actual > 0) addStock(state, drug.id, actual);
       return { message: actual > 0 ? `Found ${actual} ${drug.name} stashed behind a wall!` : 'Found a stash but you have no room to carry it.' };
     }
     case 'city_portland_purity': {
@@ -2331,7 +2776,7 @@ export function applyEventChoice(state: GameState, effect: string, params?: Reco
       const qty = rand(3, 5);
       const space = getInventorySpace(state);
       const actual = Math.min(qty, space);
-      if (actual > 0) state.inventory['heroin'] = (state.inventory['heroin'] || 0) + actual;
+      if (actual > 0) addStock(state, 'heroin', actual, 85);
       return { message: actual > 0 ? `The locals led you to a poppy field. Got ${actual} heroin for free!` : 'Found poppies but had no room.' };
     }
     default:
@@ -2352,6 +2797,9 @@ export function calculateScore(state: GameState): number {
   score += (state.stats?.totalCooks || 0) * 500;
   const maxLabLevel = Math.max(0, ...Object.values(state.labLevels || {}));
   score += maxLabLevel * 1000;
+  // Empire bonuses
+  for (const locId of Object.keys(state.territories || {})) score += (state.territories[locId].level ?? 1) * 10_000;
+  if (state.kingpin) score += 1_000_000;
   if (state.mode === 'classic') score = Math.round(score * 1.5);
   return Math.round(score);
 }
@@ -2373,6 +2821,11 @@ export function loadGame(): GameState | null {
     if (!data) return null;
     const state = JSON.parse(data) as GameState;
     state.location = LOCATIONS.find(l => l.id === (state.locationId || state.location?.id)) || LOCATIONS[0];
+    if (!state.inventory) state.inventory = {};
+    if (!state.properties) state.properties = {};
+    if (!state.prices) state.prices = {};
+    if (!state.eventsLog) state.eventsLog = [];
+    for (const k of ['cash', 'bank', 'debt'] as const) if (state[k] == null) state[k] = 0;
     // Restore weapon object
     if (state.weapon?.id) state.weapon = WEAPONS.find(w => w.id === state.weapon.id) || WEAPONS[0];
     // Migration guards
@@ -2438,7 +2891,25 @@ export function loadGame(): GameState | null {
     if (!state.cookJobs) state.cookJobs = [];
     if (!state.precursorInventory) state.precursorInventory = {};
     if (!state.labLevels) state.labLevels = {};
-    if (!state.cookedPurity) state.cookedPurity = {};
+    // v0.6: held-stock purity (was cookedPurity, cooked drugs only)
+    if (!state.stockPurity) state.stockPurity = { ...(legacy2.cookedPurity || {}) };
+    delete legacy2.cookedPurity;
+    // v0.6: per-city price memory, milestones, territory levels
+    if (!state.markets) state.markets = {};
+    if (!state.markets[state.location.id]) {
+      state.markets[state.location.id] = { day: state.day, level: { ...state.prices }, history: state.priceHistory || {} };
+    }
+    state.priceHistory = state.markets[state.location.id].history;
+    if (!state.milestones) {
+      const nw = getNetWorth(state);
+      state.milestones = MILESTONES.filter(m => nw >= m.amount).map(m => m.amount);
+    }
+    for (const t of Object.values(state.territories)) {
+      if (!t.level) t.level = 1;
+      if (!t.since) t.since = state.day;
+    }
+    // JSON drops Infinity
+    if (state.mode === 'endless') state.maxDays = Infinity;
     if (state.totalCooks == null) state.totalCooks = 0;
     if (!state.precursorPrices) state.precursorPrices = {};
     if (state.stats) {

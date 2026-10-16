@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { interactDealer, payTribute, bulkDeal } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
+import { LOCATIONS } from '../../js/data.ts';
 
 // NPC_DEALERS reference:
 //   escobar: location=medellin, specialDrug=cocaine, tributeCost=5000, bulkDiscount=0.7
@@ -38,7 +39,7 @@ describe('interactDealer', () => {
   });
 
   it('sets status to hostile and creates combat state on confront', () => {
-    const state = createTestState();
+    const state = createTestState({ location: LOCATIONS.find(l => l.id === 'medellin') });
     const result = interactDealer(state, 'escobar', 'confront');
     expect(result.success).toBe(true);
     expect(result.combat).toBe(true);
@@ -137,20 +138,15 @@ describe('bulkDeal', () => {
     expect(state.inventory.cocaine).toBeUndefined();
   });
 
-  it('sell: applies discount and purity multiplier', () => {
-    // professor: bulkDiscount=0.75, dmt midpoint=12000
-    // discountedPrice = Math.round(12000 * 0.75) = 9000
-    // purity=70 => purityMultiplier = 0.7 + (70/100)*0.6 = 1.12
-    // totalRevenue = Math.round(9000 * 5 * 1.12) = Math.round(50400) = 50400
+  it('sell: pays street price with purity, and adds no heat', () => {
+    // dmt midpoint=12000, purity 70 => 1.12x => 12000 * 5 * 1.12 = 67200
     const state = createTestState({ cash: 0 });
     state.dealers.professor.status = 'allied';
     state.inventory.dmt = 5;
     const result = bulkDeal(state, 'professor', 'dmt', 5, 'sell');
     expect(result.success).toBe(true);
-    const discountedPrice = Math.round(12000 * 0.75); // 9000
-    const purityMultiplier = 0.7 + (70 / 100) * 0.6; // 1.12
-    const expectedRevenue = Math.round(discountedPrice * 5 * purityMultiplier);
-    expect(state.cash).toBe(expectedRevenue);
+    expect(state.cash).toBe(67200);
+    expect(state.heat).toBe(0);
     expect(state.inventory.dmt).toBeUndefined(); // sold all, entry deleted
   });
 

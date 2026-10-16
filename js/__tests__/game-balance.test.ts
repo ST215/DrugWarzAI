@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'bun:test';
-import { stayNight, travel, getDailyPropertyIncome } from '../../js/game.ts';
+import { stayNight, travel, getDailyPropertyIncome, getBankInterest } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed } from './helpers/mock-random.ts';
 
@@ -71,9 +71,11 @@ describe('bank interest compounding', () => {
     for (let i = 0; i < 30; i++) {
       stayNight(state);
     }
-    // 100000 * 1.015^30 ≈ 156,308
-    expect(state.bank).toBeGreaterThan(155000);
-    expect(state.bank).toBeLessThan(158000);
+    // Tiered: 1.5% on the first $100K, 0.5% on the next $900K
+    let expected = 100000;
+    for (let i = 0; i < 30; i++) expected += getBankInterest(expected);
+    expect(state.bank).toBe(expected);
+    expect(state.bank).toBeGreaterThan(145000);
   });
 });
 

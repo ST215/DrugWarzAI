@@ -63,15 +63,15 @@ describe('buyDrug', () => {
   it('increases heat for fentanyl purchases (highest heat drug)', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'fentanyl', 3);
-    // sqrt scaling: ceil(sqrt(3)) * 8 = 2 * 8 = 16
-    expect(state.heat).toBe(16);
+    // sqrt(3) * 8 * 0.7 = 9.7
+    expect(state.heat).toBe(10);
   });
 
   it('increases heat for all drugs based on category', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'weed', 5);
-    // sqrt scaling: ceil(sqrt(5)) * 1 = 3 * 1 = 3
-    expect(state.heat).toBe(3);
+    // sqrt(5) * 1 * 0.7 = 1.57
+    expect(state.heat).toBe(2);
   });
 
   it('adds to existing inventory quantity', () => {
@@ -131,13 +131,11 @@ describe('sellDrug', () => {
     expect(state.inventory.weed).toBe(2); // unchanged
   });
 
-  it('purity at 0 falls back to default 50 (falsy guard) giving 1.0x multiplier', () => {
+  it('unknown stock purity defaults to 50 (1.0x multiplier)', () => {
     const state = createTestState({
       inventory: { weed: 10 },
-      purity: { weed: 0 },
+      stockPurity: {},
     });
-    // purity 0 is falsy, so `state.purity[drugId] || 50` => 50
-    // multiplier = 0.7 + (50/100)*0.6 = 1.0
     // revenue = Math.round(700 * 10 * 1.0) = 7000
     sellDrug(state, 'weed', 10);
     expect(state.cash).toBe(2000 + 7000);
@@ -146,7 +144,7 @@ describe('sellDrug', () => {
   it('purity at 100 gives 1.3x multiplier', () => {
     const state = createTestState({
       inventory: { weed: 10 },
-      purity: { weed: 100 },
+      stockPurity: { weed: 100 },
     });
     // revenue = Math.round(700 * 10 * 1.3) = 9100
     sellDrug(state, 'weed', 10);
@@ -163,15 +161,15 @@ describe('sellDrug', () => {
   it('increases heat for fentanyl sales (same as buy — no sell penalty)', () => {
     const state = createTestState({ inventory: { fentanyl: 2 } });
     sellDrug(state, 'fentanyl', 2);
-    // sqrt scaling: ceil(sqrt(2)) * 8 = 2 * 8 = 16
-    expect(state.heat).toBe(16);
+    // sqrt(2) * 8 * 0.7 = 7.9
+    expect(state.heat).toBe(8);
   });
 
   it('increases heat for all drug sales', () => {
     const state = createTestState({ inventory: { weed: 3 } });
     sellDrug(state, 'weed', 3);
-    // sqrt scaling: ceil(sqrt(3)) * 1 = 2 * 1 = 2
-    expect(state.heat).toBe(2);
+    // sqrt(3) * 1 * 0.7 = 1.2
+    expect(state.heat).toBe(1);
   });
 
   it('updates highestCash when cash exceeds current highest', () => {
@@ -236,7 +234,7 @@ describe('purity multiplier edge cases', () => {
     // revenue = Math.round(700 * 5 * 0.88) = Math.round(3080) = 3080
     const state = createTestState({
       inventory: { weed: 5 },
-      purity: { weed: 30 },
+      stockPurity: { weed: 30 },
     });
     sellDrug(state, 'weed', 5);
     expect(state.cash).toBe(2000 + 3080);

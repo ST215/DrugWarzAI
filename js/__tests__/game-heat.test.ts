@@ -1,104 +1,70 @@
 import { describe, it, expect, vi, afterEach } from 'bun:test';
-import { buyDrug, sellDrug, stayNight, travel } from '../../js/game.ts';
+import { buyDrug, sellDrug, stayNight, travel, getHeatDecay } from '../../js/game.ts';
 import { createTestState } from './helpers/state-factory.ts';
 import { mockRandomFixed } from './helpers/mock-random.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
+/** Mirrors transactionHeat(): sqrt(qty) * drug heat * volume multiplier * 0.7, at least 1 */
+const expectedHeat = (qty: number, drugHeat: number, volMult = 1) =>
+  Math.max(1, Math.round(Math.sqrt(qty) * drugHeat * volMult * 0.7));
+
 describe('transaction heat (via buyDrug)', () => {
-  it('fentanyl heat=8 with qty=1', () => {
-    const state = createTestState({ cash: 500000 });
-    buyDrug(state, 'fentanyl', 1);
-    // ceil(sqrt(1)) * 8 * 1.0 = 1 * 8 = 8
-    expect(state.heat).toBe(8);
-  });
+  const cases: [string, number, number][] = [
+    ['fentanyl', 8, 1], ['fentanyl', 8, 3], ['cocaine', 4, 10], ['weed', 1, 1],
+    ['weed', 1, 5], ['heroin', 5, 4], ['meth', 5, 9],
+  ];
+  for (const [drug, drugHeat, qty] of cases) {
+    it(`${drug} (heat ${drugHeat}) x${qty}`, () => {
+      const state = createTestState({ cash: 5_000_000 });
+      buyDrug(state, drug, qty);
+      expect(state.heat).toBe(expectedHeat(qty, drugHeat));
+    });
+  }
 
-  it('fentanyl heat=8 with qty=3', () => {
-    const state = createTestState({ cash: 500000 });
-    buyDrug(state, 'fentanyl', 3);
-    // ceil(sqrt(3)) * 8 * 1.0 = 2 * 8 = 16
-    expect(state.heat).toBe(16);
-  });
-
-  it('cocaine heat=4 with qty=10', () => {
-    const state = createTestState({ cash: 5000000 });
-    buyDrug(state, 'cocaine', 10);
-    // ceil(sqrt(10)) * 4 * 1.0 = 4 * 4 = 16
-    expect(state.heat).toBe(16);
-  });
-
-  it('weed heat=1 is minimal', () => {
+  it('every trade adds at least 1 heat', () => {
     const state = createTestState({ cash: 500000 });
     buyDrug(state, 'weed', 1);
-    // ceil(sqrt(1)) * 1 * 1.0 = 1
     expect(state.heat).toBe(1);
   });
 
-  it('weed heat=1 with qty=5 uses sqrt scaling', () => {
-    const state = createTestState({ cash: 500000 });
-    buyDrug(state, 'weed', 5);
-    // ceil(sqrt(5)) * 1 * 1.0 = 3 * 1 = 3
-    expect(state.heat).toBe(3);
-  });
-
-  it('heroin heat=5 with qty=4', () => {
-    const state = createTestState({ cash: 500000 });
-    buyDrug(state, 'heroin', 4);
-    // ceil(sqrt(4)) * 5 * 1.0 = 2 * 5 = 10
-    expect(state.heat).toBe(10);
-  });
-
-  it('meth heat=5 with qty=9', () => {
-    const state = createTestState({ cash: 500000 });
-    buyDrug(state, 'meth', 9);
-    // ceil(sqrt(9)) * 5 * 1.0 = 3 * 5 = 15
-    expect(state.heat).toBe(15);
+  it('100 cocaine is a big move but not a full heat bar', () => {
+    const state = createTestState({ cash: 50_000_000, inventorySize: 1000 });
+    buyDrug(state, 'cocaine', 100);
+    // sqrt(100) * 4 * 1.15 (now 100 moved) * 0.7
+    expect(state.heat).toBe(32);
   });
 });
 
 describe('volume heat multiplier', () => {
-  it('no multiplier below 100 total moved', () => {
-    const state = createTestState({ cash: 500000, totalDrugsMoved: 50 });
-    buyDrug(state, 'weed', 1);
-    // volMult = 1.0, ceil(sqrt(1)) * 1 * 1.0 = 1
-    expect(state.heat).toBe(1);
-  });
-
-  it('1.15x multiplier at 100+ total moved', () => {
-    const state = createTestState({ cash: 500000, totalDrugsMoved: 100 });
-    buyDrug(state, 'weed', 4);
-    // volMult = 1.15 (already at 100), ceil(sqrt(4)) * 1 * 1.15 = 2 * 1.15 = 2.3 => round = 2
-    expect(state.heat).toBe(2);
-  });
-
-  it('1.30x multiplier at 300+ total moved', () => {
-    const state = createTestState({ cash: 500000, totalDrugsMoved: 300 });
-    buyDrug(state, 'weed', 4);
-    // volMult = 1.30, ceil(sqrt(4)) * 1 * 1.30 = 2 * 1.30 = 2.6 => round = 3
-    expect(state.heat).toBe(3);
-  });
-
-  it('1.50x multiplier at 700+ total moved', () => {
-    const state = createTestState({ cash: 500000, totalDrugsMoved: 700 });
-    buyDrug(state, 'weed', 4);
-    // volMult = 1.50, ceil(sqrt(4)) * 1 * 1.50 = 2 * 1.50 = 3.0 => round = 3
-    expect(state.heat).toBe(3);
-  });
+  for (const [moved, mult] of [[50, 1], [100, 1.15], [300, 1.3], [700, 1.5]] as const) {
+    it(`${mult}x once ${moved}+ units have moved`, () => {
+      const state = createTestState({ cash: 5_000_000, totalDrugsMoved: moved });
+      buyDrug(state, 'cocaine', 9);
+      expect(state.heat).toBe(expectedHeat(9, 4, mult));
+    });
+  }
 });
 
 describe('heat decay per day', () => {
-  it('stayNight reduces heat by 7', () => {
+  it('laying low (stayNight) cools 10 + 12% of heat', () => {
     const state = createTestState({ heat: 50 });
     mockRandomFixed(0.99);
     stayNight(state);
-    expect(state.heat).toBe(43);
+    expect(state.heat).toBe(50 - 16);
   });
 
-  it('travel reduces heat by 7', () => {
+  it('travel cools 5 + 7% of heat', () => {
     const state = createTestState({ heat: 50 });
     mockRandomFixed(0.99);
     travel(state, 'miami');
-    expect(state.heat).toBe(43);
+    expect(state.heat).toBe(50 - 9);
+  });
+
+  it('getHeatDecay: laying low always beats traveling', () => {
+    for (const h of [0, 20, 50, 90, 100]) {
+      expect(getHeatDecay(h, true)).toBeGreaterThan(getHeatDecay(h, false));
+    }
   });
 
   it('heat does not go below 0 on stayNight', () => {

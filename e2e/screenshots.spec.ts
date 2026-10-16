@@ -17,12 +17,11 @@ test.describe('Screenshots for blog', () => {
     // Market view (Half/MAX buttons visible)
     await page.screenshot({ path: `${SCREENSHOT_DIR}/market.png` });
 
-    // Buy some drugs to populate inventory
+    // Buy some drugs to populate inventory (opens the trade sheet, confirm max)
     try {
       await page.locator('#game-content button[data-action="buy"]:not([disabled])').first().click({ timeout: 2000 });
-      await page.waitForTimeout(200);
-      await page.locator('#game-content button[data-action="buy"]:not([disabled])').first().click({ timeout: 2000 });
-      await page.waitForTimeout(200);
+      await page.click('#ts-confirm', { timeout: 2000 });
+      await page.waitForTimeout(300);
     } catch {}
 
     // Helper to switch tab and screenshot
@@ -32,10 +31,10 @@ test.describe('Screenshots for blog', () => {
       await page.screenshot({ path: `${SCREENSHOT_DIR}/${filename}.png` });
     };
 
-    await switchTab('Inventory', 'inventory');
+    await switchTab('Stash', 'inventory');
     await switchTab('Travel', 'travel-map');
     await switchTab('Shop', 'shop');
-    await switchTab('Team', 'team');
+    await switchTab('Crew', 'team');
     await switchTab('Bank', 'finance');
     await switchTab('Stats', 'stats');
 

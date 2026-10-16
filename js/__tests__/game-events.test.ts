@@ -198,8 +198,8 @@ describe('applyWealthEvent', () => {
 
     const result = applyWealthEvent(state, event as any);
     expect(result).not.toBeNull();
-    // drain = Math.round(50000 * 0.5) = 25000
-    expect(state.bank).toBe(25000);
+    // A single bank drain is capped at 25%: 50000 - 12500
+    expect(state.bank).toBe(37500);
   });
 
   it('inventory_loss loses a portion of each drug in inventory', () => {
