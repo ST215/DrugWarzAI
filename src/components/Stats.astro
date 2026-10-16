@@ -1,0 +1,8 @@
+---
+// A row of big numbers: <Stats items={[['$199M', 'median net worth'], …]} />
+interface Props { items: [string, string][] }
+const { items } = Astro.props;
+---
+<div class="stat-row">
+  {items.map(([value, label]) => <div class="stat"><b>{value}</b><span>{label}</span></div>)}
+</div>

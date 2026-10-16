@@ -1,6 +1,12 @@
 node_modules/
 _site/
 dist/
+.astro/
+# Compiled game code and vendored libraries (built by `bun run build`)
+public/js/
+public/vendor/
+test-results/
+playwright-report/
 .DS_Store
 *.log
 .env

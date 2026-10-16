@@ -2175,13 +2175,13 @@ export const GAME_CONFIG: Record<string, GameModeConfig> = {
 
 export const TECH_STACK: readonly TechStackItem[] = [
   { name: 'TypeScript (ES Modules)', description: 'Strict-typed codebase with zero framework overhead. Pure ES2024+ module system.', icon: '⚡' },
-  { name: 'anime.js v4', description: 'Lightweight animation engine for smooth UI transitions and effects.', icon: '🎬' },
+  { name: 'anime.js v4.5', description: 'Animation engine: springs, timelines, scrambled text, draggable sheets and motion paths.', icon: '🎬' },
   { name: 'CSS3 Custom Properties', description: 'Dynamic theming with CSS variables, grid, flexbox, and keyframe animations.', icon: '🎨' },
   { name: 'Canvas API', description: 'Background particle effects and visual flair rendered natively.', icon: '✨' },
   { name: 'Web Audio API', description: 'Procedurally generated sound effects with no external audio files.', icon: '🔊' },
   { name: 'LocalStorage API', description: 'Persistent game saves and high scores across sessions.', icon: '💾' },
   { name: 'Responsive CSS', description: 'Fluid typography and layouts that work on all viewports.', icon: '📱' },
-  { name: 'Eleventy (11ty)', description: 'Static site generator for landing pages, i18n, and multi-language support.', icon: '🏗️' },
+  { name: 'Astro', description: 'Builds the website around the game: home, history, blog and translations.', icon: '🏗️' },
 ];
 
 export const HELP_SECTIONS: readonly HelpSection[] = [

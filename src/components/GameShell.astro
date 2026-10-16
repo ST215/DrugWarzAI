@@ -1,0 +1,80 @@
+---
+// The game page: plain HTML shell + the vanilla TypeScript game in /js.
+// No Astro layout, no framework — scripts are passed through untouched.
+import Analytics from './Analytics.astro';
+import { t, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const site = Astro.site!.toString().replace(/\/$/, '');
+const path = lang === 'en' ? '/game/' : `/${lang}/game/`;
+const title = t(lang, 'game_title');
+const description = t(lang, 'game_description');
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'VideoGame',
+  name: 'Drug Warz AI',
+  description,
+  url: `${site}/game/`,
+  applicationCategory: 'Game',
+  genre: ['Strategy', 'Trading'],
+  gamePlatform: 'Web browser',
+  operatingSystem: 'Any',
+  inLanguage: ['en', 'de', 'es', 'pt', 'fr'],
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
+---
+<!doctype html>
+<html lang={lang}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c0f">
+  <title>{title}</title>
+  <meta name="description" content={description}>
+  <link rel="canonical" href={`${site}${path}`}>
+  <meta property="og:title" content={title}>
+  <meta property="og:description" content={description}>
+  <meta property="og:type" content="website">
+  <meta property="og:url" content={`${site}${path}`}>
+  <meta property="og:image" content={`${site}/assets/og-image.jpg`}>
+  <meta property="og:site_name" content="Drug Warz AI">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content={title}>
+  <meta name="twitter:description" content={description}>
+  <meta name="twitter:image" content={`${site}/assets/og-image.jpg`}>
+  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="preload" href="/css/fonts/ibm-plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/main.css">
+  <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
+</head>
+<body>
+  <canvas id="particles-canvas"></canvas>
+
+  <div id="app">
+    <div class="game-hud" id="game-hud" style="display:none"></div>
+
+    <div class="screen title-screen" id="screen-title"></div>
+    <div class="screen mode-screen" id="screen-mode"></div>
+    <div class="screen game-screen" id="screen-game">
+      <nav class="game-nav" id="game-nav"></nav>
+      <div id="game-content"></div>
+    </div>
+    <div class="screen gameover-screen" id="screen-gameover"></div>
+    <div class="screen" id="screen-scores" style="justify-content:center;min-height:100vh;"></div>
+    <div class="screen" id="screen-help" style="min-height:100vh;padding-top:2rem;"></div>
+
+    <div id="tech-container"></div>
+  </div>
+
+  <div class="event-overlay" id="event-overlay">
+    <div class="event-modal"></div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script is:inline type="module" src="/js/app.js"></script>
+  <Analytics />
+</body>
+</html>

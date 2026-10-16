@@ -143,8 +143,8 @@ async function main() {
   const mapEl = page.locator('#map');
   const pngBuffer = await mapEl.screenshot({ type: 'png' });
 
-  const tmpPng = join(ROOT, 'assets', 'map-world-tmp.png');
-  const finalWebp = join(ROOT, 'assets', 'map-world.webp');
+  const tmpPng = join(ROOT, 'public', 'assets', 'map-world-tmp.png');
+  const finalWebp = join(ROOT, 'public', 'assets', 'map-world.webp');
   writeFileSync(tmpPng, pngBuffer);
 
   console.log('Converting to WebP...');

@@ -1,0 +1,26 @@
+---
+import { LANGS, t, langPrefix, switchLangPath, type Lang } from '../i18n';
+interface Props { lang: Lang; current?: 'home' | 'history' | 'blog' }
+const { lang, current } = Astro.props;
+const prefix = langPrefix(lang);
+const here = Astro.url.pathname;
+---
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href={`${prefix}/`} aria-label="Drug Warz home">DRUG <span>WARZ</span></a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="nav-hide-sm" href={`${prefix}/`} aria-current={current === 'home' ? 'page' : undefined}>{t(lang, 'nav_home')}</a>
+      <a class="nav-hide-sm" href={`${prefix}/history/`} aria-current={current === 'history' ? 'page' : undefined}>{t(lang, 'nav_history')}</a>
+      <a href="/blog/" aria-current={current === 'blog' ? 'page' : undefined}>{t(lang, 'nav_blog')}</a>
+      <details class="lang-select">
+        <summary aria-label={t(lang, 'nav_language')}>{lang.toUpperCase()}</summary>
+        <div class="lang-menu">
+          {LANGS.map(l => (
+            <a href={switchLangPath(here, l.code)} hreflang={l.code} lang={l.code} aria-current={l.code === lang ? 'true' : undefined}>{l.label}</a>
+          ))}
+        </div>
+      </details>
+      <a class="nav-play" href={`${prefix}/game/`}>{t(lang, 'nav_play')}</a>
+    </nav>
+  </div>
+</header>

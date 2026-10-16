@@ -25,6 +25,7 @@ import {
   renderTradeSheet, moneyShort, renderOutcome, renderDigest, renderFeed, unreadCount,
 } from './ui.ts';
 import type { FeedFilter, EventViewOptions } from './ui.ts';
+import { initI18n } from './i18n.ts';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
@@ -1037,4 +1038,5 @@ if (location.hostname === 'localhost') {
 }
 
 // ---- Start ----
+initI18n();
 goToTitle();

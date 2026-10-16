@@ -4,6 +4,7 @@
 
 import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST, LENDERS, SECURITY_TIERS, PACE_CONFIG } from './data.ts';
 import { icon } from './icons.ts';
+import { translationNote } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import {
   getInventoryCount,
@@ -131,6 +132,7 @@ export function renderTitleScreen(container: HTMLElement, handlers: { hasSave: b
     <h1 class="game-title" aria-label="Drug Warz"><span>DRUG</span> <span class="warz">WARZ</span></h1>
     <p class="title-subtitle">Buy Low. Sell High. Survive.</p>
     <p class="title-tagline">A classic reimagined for the modern browser. No frameworks. Pure code.</p>
+    ${translationNote() ? `<p class="title-tagline title-note">${translationNote()}</p>` : ''}
     <div class="title-buttons">
       <button class="btn btn-primary btn-full" id="btn-new-game">New Game</button>
       <button class="btn btn-full" id="btn-continue" style="display:none">Continue</button>

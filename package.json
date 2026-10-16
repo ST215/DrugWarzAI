@@ -5,9 +5,12 @@
   "main": "index.js",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "compile": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json --watch & eleventy --config=eleventy.config.cjs --serve",
-    "build": "tsc -p tsconfig.build.json && eleventy --config=eleventy.config.cjs",
+    "compile": "bun tools/vendor.ts && tsc -p tsconfig.build.json",
+    "dev": "bun run compile && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & astro dev)",
+    "build": "bun run compile && astro build",
+    "preview": "astro preview --port 8080",
+    "deploy": "bun run build && wrangler pages deploy dist --project-name drugwarz --branch main",
+    "screenshots": "bun tools/screenshots.ts",
     "test": "bun test",
     "test:watch": "bun test --watch",
     "test:coverage": "bun test --coverage",
@@ -24,10 +27,12 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "animejs": "4.5.0"
+    "@astrojs/mdx": "8.0.2",
+    "@astrojs/sitemap": "3.7.4",
+    "animejs": "4.5.0",
+    "astro": "7.3.5"
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.2",
     "@playwright/test": "^1.58.2",
     "@types/bun": "^1.3.9",
     "@types/node": "^25.3.2",

@@ -1,0 +1,44 @@
+---
+import { Image } from 'astro:assets';
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { readingMinutes } from '../../lib/reading';
+
+const posts = (await getCollection('blog', ({ data }) => !data.draft))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const [latest, ...rest] = posts;
+const fmt = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+---
+<BaseLayout title="Blog — Drug Warz" description="How Drug Warz is made: design decisions, balance experiments with simulated games, and what changed in each release — written for curious players." current="blog">
+  <header class="article-head">
+    <div class="wrap" style="max-width:var(--page)">
+      <p class="eyebrow">Blog</p>
+      <h1>Notes from the workshop</h1>
+      <p class="article-dek" style="max-width:40em">How a 1984 text game gets rebuilt: what we change, why we change it, and what thousands of simulated runs say about whether it worked.</p>
+    </div>
+  </header>
+  <section class="wrap" style="padding-bottom:72px">
+    {latest && (
+      <a class="post-card featured" href={`/blog/${latest.id}/`} style="margin-bottom:14px">
+        {latest.data.cover && <Image src={latest.data.cover} alt={latest.data.coverAlt || ''} widths={[600, 1000]} sizes="(max-width: 760px) 92vw, 580px" loading="eager" />}
+        <div class="post-card-body" style="justify-content:center">
+          <span class="post-meta">{latest.data.kicker ? `${latest.data.kicker} · ` : ''}{fmt.format(latest.data.date)} · {readingMinutes(latest.body)} min read</span>
+          <h2>{latest.data.title}</h2>
+          <p>{latest.data.description}</p>
+        </div>
+      </a>
+    )}
+    <div class="post-list grid">
+      {rest.map(post => (
+        <a class="post-card" href={`/blog/${post.id}/`}>
+          {post.data.cover && <Image src={post.data.cover} alt={post.data.coverAlt || ''} widths={[400, 800]} sizes="(max-width: 760px) 92vw, 340px" />}
+          <div class="post-card-body">
+            <span class="post-meta">{fmt.format(post.data.date)} · {readingMinutes(post.body)} min read</span>
+            <h3>{post.data.title}</h3>
+            <p>{post.data.description}</p>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

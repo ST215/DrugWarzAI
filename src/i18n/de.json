@@ -1,0 +1,70 @@
+{
+  "meta_title": "Drug Warz — Billig kaufen. Teuer verkaufen. Überleben.",
+  "meta_description": "Der Klassiker Drug Wars von 1984, neu gebaut für den Browser. Handle in 19 Städten, übernimm das Revier deines Lieferanten, leih dir Geld von Leuten, die dir wehtun werden, und jag die Milliarde. Kostenlos, ohne Download, läuft auf dem Handy.",
+
+  "nav_home": "Start",
+  "nav_play": "Spielen",
+  "nav_history": "Geschichte",
+  "nav_blog": "Blog",
+  "nav_language": "Sprache",
+
+  "hero_kicker": "Kostenloses Browserspiel · Kein Download · Fürs Handy gemacht",
+  "hero_tagline": "Billig kaufen. Teuer verkaufen. Überleben.",
+  "hero_lede": "Der Klassiker von 1984 — den man auf dem TI-83 unter der Schulbank gespielt hat — neu gebaut für den Browser. Handle in 19 Städten, übernimm das Revier deines Lieferanten, leih dir Geld von Leuten, die dir wehtun werden, und jag die Milliarde.",
+  "btn_play_now": "Jetzt spielen — kostenlos",
+  "btn_how_it_plays": "So wird gespielt",
+  "counter_label": "Besuche bisher",
+
+  "run_title": "So läuft eine Runde",
+  "run_intro": "Jedes Spiel beginnt gleich. Wie es endet, liegt bei dir.",
+  "run_1_title": "Tag 1: Du schuldest Vinnie Geld",
+  "run_1_body": "Du startest mit 2.000 $, einem Klappmesser und 5.500 $ Schulden zu 10 % am Tag. Vinnie will es bis Tag 11. Vinnie ist nicht geduldig.",
+  "run_2_title": "Billig kaufen, teuer verkaufen",
+  "run_2_body": "Jede Stadt merkt sich ihre Preise — ein billiger Markt bleibt meist ein paar Tage billig. Markierungen zeigen dir, was ein Schnäppchen ist und was eine Falle. Die Reinheit bestimmt, was deine Ware einbringt.",
+  "run_3_title": "Fast jede Nacht passiert etwas",
+  "run_3_body": "Ein Deal, der zu gut ist, um wahr zu sein. Eine eingetretene Tür um 3 Uhr morgens. Ein Reporter, der herumfragt. Jede Entscheidung zeigt ihre Chancen — und manche holen dich Tage später wieder ein.",
+  "run_4_title": "Bau dir ein Imperium",
+  "run_4_body": "Verbünde dich mit den Lieferanten, kauf sie heraus oder nimm ihre Stadt mit Gewalt. Besitzt du alle acht, bist du Kingpin. Bis dahin leihst du dir Geld von einem Diktator und bezahlst eine Privatarmee.",
+
+  "features_title": "Was im Spiel steckt",
+  "feat_story_title": "Eine Welt, die zurückschlägt",
+  "feat_story_body": "Rund vierzig Story-Ereignisse mit Entscheidungen, Folgen und Nachspielen. Wähle Chill, Street oder Warzone — je nachdem, wie oft es knallen soll.",
+  "feat_lenders_title": "Geldgeber, die mit dir wachsen",
+  "feat_lenders_body": "Vom Kredithai aus der Nachbarschaft über einen gesichtslosen Privatfonds und einen Präsidenten auf Lebenszeit bis zur Kartellchefin, die reicher ist als du. Größere Kredite, schlimmere Eintreiber.",
+  "feat_plugs_title": "Lieferanten und Reviere",
+  "feat_plugs_body": "Acht Lieferanten in acht Ursprungsstädten. Bau Vertrauen auf, lass dir Ware vorschießen — und kauf sie dann heraus oder verrate sie.",
+  "feat_fights_title": "Kämpfe, die du lesen kannst",
+  "feat_fights_body": "Sieh deine Chancen, bevor du zuschlägst. Angreifen, in Deckung gehen, fliehen, bestechen oder den Stoff abgeben. Heuer Security an, wenn die Killerkommandos ernst machen.",
+  "feat_crew_title": "Eine Crew, die dich beklauen könnte",
+  "feat_crew_body": "Läufer verkaufen, während du reist. Je größer der Geldhaufen, den sie halten, desto verlockender ist es, zu verschwinden.",
+  "feat_feed_title": "Ein Wegwerfhandy",
+  "feat_feed_body": "Alles, was passiert, landet in deinem Feed, nach Tagen sortiert — so weißt du immer, wie du hierhergekommen bist.",
+
+  "facts_title": "Klein, schnell, getestet",
+  "facts_body": "Kein Framework, keine Installation, kein Konto. Das ganze Spiel ist schlichtes TypeScript, das in deinem Browser läuft, und jede Balance-Änderung wird vor dem Release gegen Tausende simulierte Spiele geprüft.",
+  "fact_cities": "Städte",
+  "fact_drugs": "Drogen",
+  "fact_events": "Story-Ereignisse",
+  "fact_tests": "automatische Tests",
+
+  "blog_title": "Aus dem Blog",
+  "blog_intro": "Wie das Spiel entsteht, warum es sich ändert und was die Zahlen sagen. (Auf Englisch.)",
+  "blog_all": "Alle Beiträge",
+
+  "history_teaser_title": "Woher es kommt",
+  "history_teaser_body": "Drug Wars begann 1984 als DOS-Spiel, verbreitete sich über Disketten und Mailboxen und erlebte dann ein zweites Leben auf Taschenrechnern in Mathestunden überall.",
+  "history_teaser_link": "Die Geschichte lesen",
+
+  "cta_title": "Vinnie wartet.",
+  "cta_body": "Ein Tipp, und du bist auf der Straße. Dein Fortschritt wird auf deinem Gerät gespeichert.",
+
+  "footer_tagline": "Eine moderne Neuauflage des Klassikers Drug Wars.",
+  "footer_privacy": "Anonyme, cookiefreie Besuchszählung über GoatCounter und Cloudflare Web Analytics.",
+  "translation_note": "Diese Übersetzung wurde maschinell erstellt. Die Originalsprache ist Englisch.",
+
+  "history_play": "Drug Warz spielen",
+  "history_back_home": "Zur Startseite",
+
+  "game_title": "Drug Warz spielen",
+  "game_description": "Spiel Drug Warz — ein kostenloses Handelsspiel im Browser. Billig kaufen, teuer verkaufen, überleben."
+}

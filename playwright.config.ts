@@ -15,7 +15,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'bun run dev',
+    // --ignore-lock keeps Astro in the foreground (it backgrounds itself when it detects an AI agent)
+    command: 'bun run compile && bunx astro dev --ignore-lock',
     port: 8080,
     reuseExistingServer: true,
     timeout: 30000,

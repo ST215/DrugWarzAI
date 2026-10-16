@@ -1,0 +1,70 @@
+{
+  "meta_title": "Drug Warz — Compre barato. Venda caro. Sobreviva.",
+  "meta_description": "O clássico Drug Wars de 1984, reconstruído para o navegador. Negocie em 19 cidades, tome o território do seu fornecedor, pegue dinheiro emprestado com gente que vai te machucar e persiga um bilhão de dólares. Grátis, sem download, roda no celular.",
+
+  "nav_home": "Início",
+  "nav_play": "Jogar",
+  "nav_history": "História",
+  "nav_blog": "Blog",
+  "nav_language": "Idioma",
+
+  "hero_kicker": "Jogo grátis no navegador · Sem download · Feito para celular",
+  "hero_tagline": "Compre barato. Venda caro. Sobreviva.",
+  "hero_lede": "O clássico de 1984 — aquele que a galera jogava na TI-83 escondida debaixo da carteira — reconstruído para o navegador. Negocie em 19 cidades, tome o território do seu fornecedor, pegue dinheiro emprestado com gente que vai te machucar e persiga um bilhão de dólares.",
+  "btn_play_now": "Jogue agora — é grátis",
+  "btn_how_it_plays": "Como se joga",
+  "counter_label": "visitas até agora",
+
+  "run_title": "Como é uma partida",
+  "run_intro": "Todo jogo começa igual. Como termina é com você.",
+  "run_1_title": "Dia 1: você deve ao Vinnie",
+  "run_1_body": "Você começa com US$ 2.000, um canivete e uma dívida de US$ 5.500 a 10% ao dia. O Vinnie quer até o dia 11. O Vinnie não é paciente.",
+  "run_2_title": "Compre barato, venda caro",
+  "run_2_body": "Cada cidade lembra dos seus preços, então um mercado barato costuma continuar barato por alguns dias. As etiquetas mostram o que é pechincha e o que é armadilha. A pureza muda quanto seu produto rende.",
+  "run_3_title": "Quase toda noite acontece alguma coisa",
+  "run_3_body": "Um negócio bom demais para ser verdade. Uma porta arrombada às 3 da manhã. Um repórter fazendo perguntas. Cada escolha mostra suas chances — e algumas voltam dias depois.",
+  "run_4_title": "Construa um império",
+  "run_4_body": "Alie-se aos fornecedores, compre a parte deles ou tome a cidade à força. Com as oito, você é o Kingpin. A essa altura, você pega empréstimo com um ditador e paga um exército particular.",
+
+  "features_title": "O que tem no jogo",
+  "feat_story_title": "Um mundo que reage",
+  "feat_story_body": "Cerca de quarenta eventos com escolhas, consequências e desdobramentos. Escolha Chill, Street ou Warzone para decidir a frequência.",
+  "feat_lenders_title": "Credores que sobem com você",
+  "feat_lenders_body": "De um agiota de bairro a um fundo privado sem rosto, um presidente vitalício e uma chefona de cartel mais rica que você. Empréstimos maiores, cobradores piores.",
+  "feat_plugs_title": "Fornecedores e território",
+  "feat_plugs_body": "Oito fornecedores em oito cidades de origem. Ganhe confiança, pegue mercadoria fiado e depois compre a parte deles ou traia todo mundo.",
+  "feat_fights_title": "Brigas que dá para ler",
+  "feat_fights_body": "Veja suas chances antes de partir para cima. Ataque, se proteja, fuja, suborne ou entregue o estoque. Contrate segurança quando os matadores ficarem sérios.",
+  "feat_crew_title": "Uma equipe que pode te roubar",
+  "feat_crew_body": "Seus aviões vendem enquanto você viaja. Quanto maior a grana que eles seguram, maior a tentação de sumir.",
+  "feat_feed_title": "Um celular descartável",
+  "feat_feed_body": "Tudo o que acontece cai no seu feed, organizado por dia, para você sempre saber como chegou até aqui.",
+
+  "facts_title": "Pequeno, rápido, testado",
+  "facts_body": "Sem framework, sem instalação, sem conta. O jogo inteiro é TypeScript simples rodando no seu navegador, e cada ajuste de balanceamento é testado contra milhares de partidas simuladas antes de ir ao ar.",
+  "fact_cities": "cidades",
+  "fact_drugs": "drogas",
+  "fact_events": "eventos de história",
+  "fact_tests": "testes automáticos",
+
+  "blog_title": "Do blog",
+  "blog_intro": "Como o jogo é feito, por que ele muda e o que os números dizem. (Em inglês.)",
+  "blog_all": "Todos os posts",
+
+  "history_teaser_title": "De onde veio",
+  "history_teaser_body": "Drug Wars começou como um jogo de DOS em 1984, se espalhou por disquetes e BBS e depois ganhou uma segunda vida nas calculadoras gráficas das aulas de matemática.",
+  "history_teaser_link": "Ler a história",
+
+  "cta_title": "O Vinnie está esperando.",
+  "cta_body": "Um toque e você está na rua. Seu progresso fica salvo no seu aparelho.",
+
+  "footer_tagline": "Uma releitura moderna do clássico Drug Wars.",
+  "footer_privacy": "Contagem de visitas anônima e sem cookies via GoatCounter e Cloudflare Web Analytics.",
+  "translation_note": "Esta tradução foi gerada automaticamente. O idioma original é o inglês.",
+
+  "history_play": "Jogar Drug Warz",
+  "history_back_home": "Voltar ao início",
+
+  "game_title": "Jogar Drug Warz",
+  "game_description": "Jogue Drug Warz — um jogo de comércio grátis no navegador. Compre barato, venda caro, sobreviva."
+}

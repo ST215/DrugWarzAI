@@ -3,11 +3,11 @@
   "compilerOptions": {
     "noEmit": false,
     "rewriteRelativeImportExtensions": true,
-    "outDir": "dist",
+    "outDir": "public",
     "rootDir": ".",
     "sourceMap": true,
     "incremental": true,
-    "tsBuildInfoFile": "dist/.tsbuildinfo"
+    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo"
   },
   "include": [
     "js/*.ts"

@@ -1,0 +1,9 @@
+---
+import GameShell from '../../../components/GameShell.astro';
+import { LANGS, type Lang } from '../../../i18n';
+export function getStaticPaths() {
+  return LANGS.map(l => ({ params: { lang: l.code } }));
+}
+const lang = Astro.params.lang as Lang;
+---
+<GameShell lang={lang} />

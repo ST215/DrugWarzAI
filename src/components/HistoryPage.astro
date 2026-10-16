@@ -1,0 +1,40 @@
+---
+import { getEntry, render } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { t, langPrefix, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+// Each language has its own file; fall back to English
+const entry = (await getEntry('history', lang)) || (await getEntry('history', 'en'))!;
+const { Content } = await render(entry);
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: entry.data.title,
+  description: entry.data.description,
+  inLanguage: lang,
+  author: { '@type': 'Organization', name: 'Drug Warz AI' },
+};
+---
+<BaseLayout lang={lang} title={`${entry.data.title} — Drug Warz`} description={entry.data.description} ogType="article" current="history" multilingual structuredData={structuredData}>
+  <article>
+    <header class="article-head">
+      <div class="wrap">
+        <p class="eyebrow">1984 → today</p>
+        <h1>{entry.data.title}</h1>
+        <p class="article-dek">{entry.data.description}</p>
+      </div>
+    </header>
+    <div class="article-body wrap">
+      <div class="prose"><Content /></div>
+    </div>
+    <footer class="article-foot">
+      <div class="wrap">
+        <p style="display:flex;gap:12px;flex-wrap:wrap">
+          <a class="btn btn-primary" href={`${langPrefix(lang)}/game/`}>{t(lang, 'history_play')}</a>
+          <a class="btn" href={`${langPrefix(lang)}/`}>{t(lang, 'history_back_home')}</a>
+        </p>
+      </div>
+    </footer>
+  </article>
+</BaseLayout>

@@ -1,0 +1,23 @@
+---
+import { t, langPrefix, MACHINE_TRANSLATED, type Lang } from '../i18n';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const prefix = langPrefix(lang);
+const year = new Date().getFullYear();
+---
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <a class="logo" href={`${prefix}/`}>DRUG <span>WARZ</span></a>
+      <nav class="footer-links" aria-label="Footer">
+        <a href={`${prefix}/game/`}>{t(lang, 'nav_play')}</a>
+        <a href={`${prefix}/history/`}>{t(lang, 'nav_history')}</a>
+        <a href="/blog/">{t(lang, 'nav_blog')}</a>
+        <a href="/blog/rss.xml">RSS</a>
+      </nav>
+    </div>
+    {MACHINE_TRANSLATED.includes(lang) && <p class="translation-note">{t(lang, 'translation_note')}</p>}
+    <p class="footer-note">© {year} Drug Warz AI · {t(lang, 'footer_tagline')}</p>
+    <p class="footer-note">{t(lang, 'footer_privacy')}</p>
+  </div>
+</footer>

@@ -118,9 +118,12 @@ const STREET: Storylet[] = [
     id: 'too_good',
     kind: 'street', icon: '🧥', title: 'Too Good To Be True',
     setup: (s, k) => {
-      const drug = k.pick(['ecstasy', 'ketamine', 'oxy', 'adderall', 'cocaine']);
+      // Something you could actually afford a few of
+      const options = ['weed', 'shrooms', 'ecstasy', 'ketamine', 'oxy', 'adderall', 'cocaine'].filter(id => Math.round(k.price(id) * 0.45) * 3 <= Math.max(s.cash, 1));
+      if (options.length === 0) return null;
+      const drug = k.pick(options);
       const unit = Math.max(1, Math.round(k.price(drug) * 0.45));
-      const qty = Math.max(3, Math.min(60, Math.floor(k.stake(4000) / unit)));
+      const qty = Math.max(3, Math.min(60, Math.floor(Math.min(k.stake(4000), s.cash) / unit)));
       return { drug, qty, cost: unit * qty };
     },
     text: (s, k, d) => `A guy in a long coat opens it like a cartoon. ${d.qty} ${k.drugName(d.drug)} for ${k.money(d.cost)} — less than half the street price. He keeps looking over your shoulder.`,

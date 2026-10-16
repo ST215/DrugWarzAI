@@ -1,0 +1,71 @@
+{
+  "meta_title": "Drug Warz — Buy Low. Sell High. Survive.",
+  "meta_description": "The 1984 classic Drug Wars, rebuilt for the modern browser. Trade across 19 cities, take over your plug's turf, borrow from people who will hurt you, and chase a billion dollars. Free, no download, plays on your phone.",
+
+  "nav_home": "Home",
+  "nav_play": "Play",
+  "nav_history": "History",
+  "nav_blog": "Blog",
+  "nav_language": "Language",
+
+  "hero_kicker": "Free browser game · No download · Made for phones",
+  "hero_tagline": "Buy low. Sell high. Survive.",
+  "hero_lede": "The 1984 classic — the one people played on a TI-83 under the desk — rebuilt for the browser. Trade across 19 cities, take over your plug's turf, borrow from people who will hurt you, and chase a billion dollars.",
+  "btn_play_now": "Play now — it's free",
+  "btn_how_it_plays": "How it plays",
+  "counter_label": "visits so far",
+
+  "run_title": "How a run goes",
+  "run_intro": "Every game starts the same way. Where it ends is up to you.",
+  "run_1_title": "Day 1: you owe Vinnie",
+  "run_1_body": "You start with $2,000, a switchblade and a $5,500 debt at 10% a day. Vinnie wants it by day 11. Vinnie is not patient.",
+  "run_2_title": "Buy low, sell high",
+  "run_2_body": "Every city remembers its prices, so a cheap market usually stays cheap for a few days. Tags tell you what's a steal and what's a trap. Purity changes what your product sells for.",
+  "run_3_title": "Something happens most nights",
+  "run_3_body": "A deal that's too good to be true. A door kicked in at 3 AM. A reporter asking around. Every choice shows its odds — and some of them come back days later.",
+  "run_4_title": "Build an empire",
+  "run_4_body": "Ally with the plugs, buy them out or take their city by force. Own all eight and you're Kingpin. By then you're borrowing from a dictator and paying a private army.",
+
+  "features_title": "What's in the game",
+  "feat_story_title": "A world that pushes back",
+  "feat_story_body": "Around forty story events with choices, consequences and follow-ups. Pick Chill, Street or Warzone for how often it happens.",
+  "feat_lenders_title": "Lenders that climb with you",
+  "feat_lenders_body": "From a neighborhood shark to a faceless private fund, a president-for-life and a cartel boss richer than you. Bigger loans, worse collectors.",
+  "feat_plugs_title": "Plugs and territory",
+  "feat_plugs_body": "Eight suppliers in eight source cities. Build trust, get product fronted, then buy them out or betray them.",
+  "feat_fights_title": "Fights you can read",
+  "feat_fights_body": "See your odds before you swing. Attack, take cover, run, bribe or hand over the stash. Hire security when the hit squads get serious.",
+  "feat_crew_title": "A crew that might rob you",
+  "feat_crew_body": "Runners sell while you travel. The bigger the pile of cash they're holding, the more tempting it is to disappear.",
+  "feat_feed_title": "A burner phone",
+  "feat_feed_body": "Everything that happens lands in your feed, grouped by day, so you always know how you got here.",
+
+  "facts_title": "Small, fast, tested",
+  "facts_body": "No framework, no install, no account. The whole game is plain TypeScript that runs in your browser, and every balance change is checked against thousands of simulated games before it ships.",
+  "fact_cities": "cities",
+  "fact_drugs": "drugs",
+  "fact_events": "story events",
+  "fact_tests": "automated tests",
+
+  "blog_title": "From the blog",
+  "blog_intro": "How the game is made, why it changes, and what the numbers say.",
+  "blog_all": "All posts",
+
+  "history_teaser_title": "Where it came from",
+  "history_teaser_body": "Drug Wars started as a DOS game in 1984, spread on floppy disks and bulletin boards, then lived a second life on graphing calculators in math classes everywhere.",
+  "history_teaser_link": "Read the history",
+
+  "cta_title": "Vinnie's waiting.",
+  "cta_body": "One tap and you're on the street. Your progress saves on your device.",
+
+  "footer_tagline": "A modern reimagining of the classic Drug Wars.",
+  "footer_privacy": "Anonymous, cookie-free visit counts via GoatCounter and Cloudflare Web Analytics.",
+  "footer_translation": "",
+  "translation_note": "",
+
+  "history_play": "Play Drug Warz",
+  "history_back_home": "Back to home",
+
+  "game_title": "Play Drug Warz",
+  "game_description": "Play Drug Warz — a free browser trading game. Buy low, sell high, survive."
+}

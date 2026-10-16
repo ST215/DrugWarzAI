@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">
   <img src="https://img.shields.io/badge/CSS3-Custom%20Properties-1572B6?logo=css3&logoColor=fff" alt="CSS3">
-  <img src="https://img.shields.io/badge/11ty-v3.1-222?logo=eleventy&logoColor=fff" alt="Eleventy">
+  <img src="https://img.shields.io/badge/Astro-v7-BC52EE?logo=astro&logoColor=fff" alt="Astro">
   <img src="https://img.shields.io/badge/anime.js-v4.3-E91E63?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMTAiIGZpbGw9IiNFOTFFNjMiLz48L3N2Zz4=&logoColor=fff" alt="anime.js">
   <img src="https://img.shields.io/badge/Bun-1.3-f9f1e1?logo=bun&logoColor=14151a" alt="Bun">
   <img src="https://img.shields.io/badge/Playwright-1.58-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">
@@ -75,7 +75,7 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 |---|---|---|
 | [<img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">](https://www.typescriptlang.org/) | **Game Engine** | Strict-mode TypeScript compiled to ES2024+ modules. All game logic, state management, UI rendering, and event handling. Zero framework overhead. |
 | [<img src="https://img.shields.io/badge/CSS3-1572B6?logo=css3&logoColor=fff" alt="CSS3">](https://developer.mozilla.org/en-US/docs/Web/CSS) | **Styling & Theming** | Pure CSS with custom properties for dark theme, flexbox/grid layouts, keyframe animations, and responsive design. No CSS framework. |
-| [<img src="https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=fff" alt="HTML5">](https://developer.mozilla.org/en-US/docs/Web/HTML) | **Structure** | Semantic HTML5 with Nunjucks templating via 11ty. |
+| [<img src="https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=fff" alt="HTML5">](https://developer.mozilla.org/en-US/docs/Web/HTML) | **Structure** | Semantic HTML5. The site pages are Astro components; the game page is a plain HTML shell. |
 
 ### Runtime Dependencies
 
@@ -87,7 +87,7 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 
 | Technology | Role | Details |
 |---|---|---|
-| [<img src="https://img.shields.io/badge/Eleventy_v3-222?logo=eleventy&logoColor=fff" alt="Eleventy">](https://www.11ty.dev/) | **Static Site Generator** | Builds the landing page, history page, and all i18n localized variants from Nunjucks templates. Not shipped to the browser. |
+| [<img src="https://img.shields.io/badge/Astro_v7-BC52EE?logo=astro&logoColor=fff" alt="Astro">](https://astro.build/) | **Static Site Generator** | Builds the home page, history, blog (Markdown/MDX content collections) and the localized pages. The game itself is untouched vanilla TypeScript. |
 | [<img src="https://img.shields.io/badge/Bun-f9f1e1?logo=bun&logoColor=14151a" alt="Bun">](https://bun.sh/) | **Runtime & Testing** | Bun-native runtime, package manager, and test runner. 304 unit + simulation tests via `bun:test`. Includes 4-strategy AI simulation harness for balance testing. |
 | [<img src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=fff" alt="Playwright">](https://playwright.dev/) | **E2E & Map Capture** | End-to-end browser testing and automated CartoDB map screenshot generation (`scripts/capture-map.mjs`). |
 | [<img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=fff" alt="TypeScript">](https://www.typescriptlang.org/) | **Type Safety** | Strict-mode compilation with full type coverage across game engine, UI, and test suites. |
@@ -112,7 +112,7 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 
 | Service | Role | Details |
 |---|---|---|
-| [<img src="https://img.shields.io/badge/Cloudflare_Pages-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">](https://pages.cloudflare.com/) | **Hosting & CDN** | Global edge deployment. Builds from `_site/` directory. Zero-config, free tier. |
+| [<img src="https://img.shields.io/badge/Cloudflare_Pages-F38020?logo=cloudflarepages&logoColor=fff" alt="Cloudflare Pages">](https://pages.cloudflare.com/) | **Hosting & CDN** | Global edge deployment of the `dist/` build. Cloudflare Web Analytics included. |
 | [<img src="https://img.shields.io/badge/GoatCounter-9954ed?logoColor=fff" alt="GoatCounter">](https://www.goatcounter.com/) | **Analytics** | Privacy-friendly, open-source web analytics. No cookies, GDPR-compliant. Powers the "players served" counter on the homepage. |
 | [<img src="https://img.shields.io/badge/GitHub-181717?logo=github&logoColor=fff" alt="GitHub">](https://github.com/ST215/DrugWarzAI) | **Source Control** | Repository hosting and collaboration. |
 
@@ -120,8 +120,7 @@ This project is built with an intentionally minimal dependency footprint. No Rea
 
 | Technology | Role |
 |---|---|
-| [Nunjucks](https://mozilla.github.io/nunjucks/) | HTML templating engine (via 11ty). Layouts, partials, and localized page generation. |
-| Custom i18n system | 5-language support with JSON translation files and 11ty pagination for localized routes (`/de/`, `/es/`, `/pt/`, `/fr/`). |
+| Custom i18n system | 5 languages (`/de/`, `/es/`, `/pt/`, `/fr/`). Site strings live in `src/i18n/*.json`; the game UI is translated in the browser by `js/i18n.ts`. Non-English text is machine-generated and labeled as such. |
 
 ### AI-Assisted Development
 
@@ -142,7 +141,9 @@ DrugWarzAI/
 │   ├── data.ts                # Game data — drugs, locations, weapons, dealers, events, coords
 │   ├── types.ts               # TypeScript type definitions
 │   ├── animations.ts          # anime.js integration, particles, procedural audio
-│   ├── i18n.ts                # Internationalization helper
+│   ├── i18n.ts                # In-browser UI translation (+ i18n-de/es/pt/fr.ts)
+│   ├── storylets.ts           # Story events (scenes, choices, follow-ups)
+│   ├── icons.ts               # Inline SVG icon set
 │   └── __tests__/             # Test suites (bun:test)
 │       ├── game-*.test.ts     # Unit tests (combat, trading, travel, finance, events, etc.)
 │       ├── ui-rendering.test.ts
@@ -152,33 +153,35 @@ DrugWarzAI/
 │           ├── simulator.ts   # 4 AI strategies, game runner, aggregation
 │           ├── simulate.test.ts # Balance assertion tests (200 games × 4 strategies)
 │           └── seeded-random.ts # Mulberry32 deterministic PRNG
-├── css/
-│   └── main.css               # All styles — dark theme, responsive, component classes
-├── scripts/                   # Dev tooling
+├── tools/
+│   ├── sim.ts                 # Headless balance simulator (bots play the real engine)
+│   ├── screenshots.ts         # Playwright: captures game screenshots for the site and blog
+│   └── vendor.ts              # Copies browser libraries (anime.js) into public/vendor
+├── scripts/                   # Map tooling
 │   ├── capture-map.mjs        # Playwright: renders CartoDB tiles → screenshots world map
 │   └── map-coords.html        # Interactive coordinate picker (open in browser, click cities)
-├── src/
-│   ├── index.njk              # Landing page template
-│   ├── game/index.njk         # Game page (standalone, no base layout)
-│   ├── localized-game.njk     # i18n game page generator (11ty pagination)
-│   ├── _includes/
-│   │   └── base.njk           # Base HTML layout
-│   └── _data/
-│       ├── site.cjs           # Site metadata
-│       ├── languages.cjs      # Language configuration
-│       └── i18n/              # Translation JSON files (en, de, es, pt, fr)
-├── assets/
-│   ├── map-world.webp         # CartoDB Dark Matter world map (auto-generated via Playwright)
-│   ├── og-image.jpg           # Social sharing / hero image
-│   ├── favicon.ico            # Favicon
-│   └── icon-*.png             # PWA icons
-├── e2e/                       # Playwright end-to-end tests
+├── src/                       # Astro site (everything around the game)
+│   ├── pages/                 # Routes: /, /[lang]/, /history/, /blog/, /game/
+│   ├── components/            # Home, header/footer, GameShell, Figure, Callout…
+│   ├── layouts/               # BaseLayout, PostLayout
+│   ├── content/blog/          # Blog posts (.md/.mdx) and their images
+│   ├── content/history/       # The history article, one file per language
+│   ├── i18n/                  # Site strings (en, de, es, pt, fr)
+│   ├── assets/shots/          # Homepage screenshots (optimized at build)
+│   └── styles/site.css        # Site styles
+├── public/                    # Served as-is
+│   ├── css/main.css           # Game styles + fonts
+│   ├── assets/                # Map, icons, social image
+│   ├── js/                    # Compiled game (tsc output, not committed)
+│   └── vendor/                # anime.js bundle (copied at build, not committed)
+├── e2e/                       # Playwright end-to-end tests (game + site)
+├── astro.config.mjs           # Astro configuration
 ├── tsconfig.json              # TypeScript config (strict mode)
+├── tsconfig.build.json        # Compiles js/*.ts → public/js
 ├── bunfig.toml                # Bun test runner config
 ├── playwright.config.ts       # Playwright config
-├── eleventy.config.cjs        # 11ty configuration
 ├── package.json
-└── _site/                     # Build output (deploy target)
+└── dist/                      # Build output (deploy target)
 ```
 
 ---
@@ -193,14 +196,23 @@ cd DrugWarzAI
 # Install dependencies
 bun install
 
-# Development server with hot reload (TypeScript watch + 11ty serve)
+# Development server with hot reload (TypeScript watch + Astro)
 bun run dev
 
 # Production build
 bun run build
 
-# Run tests (304 unit + simulation tests)
+# Run tests (430+ unit and simulation tests)
 bun test
+
+# Browser tests (game + website)
+bun run test:e2e
+
+# Fresh screenshots for the homepage and blog (with `bun run dev` running)
+bun run screenshots
+
+# Build and deploy to Cloudflare Pages
+bun run deploy
 
 # Type check
 bun run typecheck
@@ -209,7 +221,7 @@ bun run typecheck
 bun scripts/capture-map.mjs
 ```
 
-The dev server runs at `http://localhost:8080`. The production build outputs to `_site/`.
+The dev server runs at `http://localhost:8080` (and on your local network, for testing on a phone). The production build outputs to `dist/`.
 
 ### Map Coordinate Workflow
 
@@ -247,7 +259,7 @@ This project stands on the shoulders of incredible open-source work:
 - **[TypeScript](https://www.typescriptlang.org/)** by Microsoft — strict-mode type safety across the entire codebase
 - **[Bun](https://bun.sh/)** — all-in-one runtime, package manager, and test runner powering 304 unit and simulation tests
 - **[Playwright](https://playwright.dev/)** by Microsoft — browser automation for E2E tests and automated map screenshot capture
-- **[Eleventy](https://www.11ty.dev/)** by [Zach Leatherman](https://github.com/zachleat) — the simplest static site generator
+- **[Astro](https://astro.build/)** — the static site generator behind the home page, history and blog
 - **[Nunjucks](https://mozilla.github.io/nunjucks/)** by Mozilla — powerful templating for JavaScript
 
 ### Infrastructure

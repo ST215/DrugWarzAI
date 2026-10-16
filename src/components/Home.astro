@@ -1,0 +1,210 @@
+---
+import { Image } from 'astro:assets';
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { t, langPrefix, type Lang } from '../i18n';
+import { icon } from '../../js/icons.ts';
+import { STORYLETS } from '../../js/storylets.ts';
+import { LOCATIONS, DRUGS } from '../../js/data.ts';
+
+import heroDesktop from '../assets/shots/hero-desktop.png';
+import heroPhone from '../assets/shots/hero-phone.png';
+import stepDebt from '../assets/shots/step-debt.png';
+import stepMarket from '../assets/shots/step-market.png';
+import stepStory from '../assets/shots/step-story.png';
+import stepEmpire from '../assets/shots/step-empire.png';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const p = langPrefix(lang);
+const s = (key: Parameters<typeof t>[1]) => t(lang, key);
+
+const posts = (await getCollection('blog', ({ data }) => !data.draft))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
+  .slice(0, 3);
+
+const steps = [
+  { title: s('run_1_title'), body: s('run_1_body'), img: stepDebt, alt: 'The market on day one with the loan countdown in the top bar', phone: true },
+  { title: s('run_2_title'), body: s('run_2_body'), img: stepMarket, alt: 'Market prices with CHEAP and PRICEY tags, purity and trends', phone: false },
+  { title: s('run_3_title'), body: s('run_3_body'), img: stepStory, alt: 'A story event card with three choices and their odds', phone: true },
+  { title: s('run_4_title'), body: s('run_4_body'), img: stepEmpire, alt: 'The lender ladder from Vinnie the Shark to La Viuda', phone: false },
+];
+
+const features = [
+  { icon: icon('news'), title: s('feat_story_title'), body: s('feat_story_body') },
+  { icon: icon('lender'), title: s('feat_lenders_title'), body: s('feat_lenders_body') },
+  { icon: icon('plugs'), title: s('feat_plugs_title'), body: s('feat_plugs_body') },
+  { icon: icon('combat'), title: s('feat_fights_title'), body: s('feat_fights_body') },
+  { icon: icon('crew'), title: s('feat_crew_title'), body: s('feat_crew_body') },
+  { icon: icon('phone'), title: s('feat_feed_title'), body: s('feat_feed_body') },
+];
+
+const facts = [
+  { n: String(LOCATIONS.length), label: s('fact_cities') },
+  { n: String(DRUGS.length), label: s('fact_drugs') },
+  { n: `${STORYLETS.length}`, label: s('fact_events') },
+  { n: '430+', label: s('fact_tests') },
+];
+
+const dateFmt = new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'VideoGame',
+  name: 'Drug Warz AI',
+  description: s('meta_description'),
+  url: 'https://drugwarz.pages.dev/',
+  genre: ['Strategy', 'Trading'],
+  gamePlatform: 'Web browser',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
+---
+<BaseLayout lang={lang} title={s('meta_title')} description={s('meta_description')} current="home" multilingual structuredData={structuredData}>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">{s('hero_kicker')}</p>
+        <h1 class="hero-title" aria-label="Drug Warz"><span data-scramble>DRUG</span> <span class="warz" data-scramble>WARZ</span></h1>
+        <p class="hero-tagline">{s('hero_tagline')}</p>
+        <p class="hero-lede">{s('hero_lede')}</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href={`${p}/game/`}>{s('btn_play_now')}</a>
+          <a class="btn" href="#how-it-plays">{s('btn_how_it_plays')}</a>
+        </div>
+        <p class="counter" hidden id="visit-counter"><span class="dot"></span><b id="visit-count">—</b> {s('counter_label')}</p>
+      </div>
+      <div class="hero-shots">
+        <Image class="shot shot-desktop" src={heroDesktop} alt="Drug Warz on a desktop: the market with the burner-phone feed docked beside it" widths={[640, 960, 1280]} sizes="(max-width: 860px) 92vw, 540px" loading="eager" fetchpriority="high" />
+        <Image class="shot shot-phone" src={heroPhone} alt="Drug Warz on a phone: a story event asking what to do" widths={[240, 400]} sizes="(max-width: 860px) 36vw, 210px" loading="eager" />
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how-it-plays">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">01</p>
+        <h2>{s('run_title')}</h2>
+        <p>{s('run_intro')}</p>
+      </div>
+      <div class="steps">
+        {steps.map((step, i) => (
+          <div class="step">
+            <div class="step-text">
+              <span class="step-num">{`0${i + 1}`}</span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </div>
+            <Image class:list={['shot', { phone: step.phone }]} src={step.img} alt={step.alt} widths={step.phone ? [300, 600] : [520, 1040]} sizes={step.phone ? '300px' : '(max-width: 760px) 92vw, 520px'} />
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">02</p>
+        <h2>{s('features_title')}</h2>
+      </div>
+      <div class="features">
+        {features.map(f => (
+          <article class="feature">
+            <div class="feature-icon" set:html={f.icon} />
+            <h3>{f.title}</h3>
+            <p>{f.body}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap facts">
+      <div class="section-head" style="margin-bottom:0">
+        <p class="eyebrow">03</p>
+        <h2>{s('facts_title')}</h2>
+        <p>{s('facts_body')}</p>
+      </div>
+      <div class="facts-grid">
+        {facts.map(f => <div class="fact"><b>{f.n}</b><span>{f.label}</span></div>)}
+      </div>
+    </div>
+  </section>
+
+  {posts.length > 0 && (
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">04</p>
+          <h2>{s('blog_title')}</h2>
+          <p>{s('blog_intro')}</p>
+        </div>
+        <div class="post-list grid">
+          {posts.map(post => (
+            <a class="post-card" href={`/blog/${post.id}/`} lang="en">
+              {post.data.cover && <Image src={post.data.cover} alt={post.data.coverAlt || ''} widths={[400, 800]} sizes="(max-width: 760px) 92vw, 340px" />}
+              <div class="post-card-body">
+                <span class="post-meta">{dateFmt.format(post.data.date)}</span>
+                <h3>{post.data.title}</h3>
+                <p>{post.data.description}</p>
+              </div>
+            </a>
+          ))}
+        </div>
+        <p style="margin-top:20px"><a class="btn" href="/blog/">{s('blog_all')} →</a></p>
+      </div>
+    </section>
+  )}
+
+  <section class="section">
+    <div class="wrap">
+      <div class="teaser">
+        <div>
+          <p class="eyebrow">1984 →</p>
+          <h2>{s('history_teaser_title')}</h2>
+          <p>{s('history_teaser_body')}</p>
+        </div>
+        <a class="btn" href={`${p}/history/`}>{s('history_teaser_link')} →</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section final-cta">
+    <div class="wrap">
+      <h2>{s('cta_title')}</h2>
+      <p>{s('cta_body')}</p>
+      <a class="btn btn-primary" href={`${p}/game/`}>{s('btn_play_now')}</a>
+    </div>
+  </section>
+
+  <script is:inline>
+    // Public visit total from GoatCounter (shown only if it loads)
+    fetch('https://drugwarz.goatcounter.com/counter/TOTAL.json')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.count) return;
+        var n = Number(String(d.count).replace(/[^0-9]/g, ''));
+        document.getElementById('visit-count').textContent = n.toLocaleString(document.documentElement.lang);
+        document.getElementById('visit-counter').hidden = false;
+      })
+      .catch(function () {});
+  </script>
+  <script>
+    // Street-terminal title reveal (same scramble effect as the game)
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&$';
+      document.querySelectorAll<HTMLElement>('[data-scramble]').forEach((el, i) => {
+        const final = el.textContent || '';
+        const start = performance.now() + 120 + i * 160;
+        const dur = 700;
+        const tick = (now: number) => {
+          const p = Math.max(0, Math.min(1, (now - start) / dur));
+          el.textContent = final.split('').map((c, j) => (p * final.length > j ? c : chars[Math.floor(Math.random() * chars.length)])).join('');
+          if (p < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
+  </script>
+</BaseLayout>

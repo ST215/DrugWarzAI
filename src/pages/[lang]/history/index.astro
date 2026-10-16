@@ -1,0 +1,8 @@
+---
+import HistoryPage from '../../../components/HistoryPage.astro';
+import { LANGS, type Lang } from '../../../i18n';
+export function getStaticPaths() {
+  return LANGS.map(l => ({ params: { lang: l.code } }));
+}
+---
+<HistoryPage lang={Astro.params.lang as Lang} />

@@ -1,0 +1,81 @@
+---
+import { Image, getImage } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import type { MarkdownHeading } from 'astro';
+import BaseLayout from './BaseLayout.astro';
+import { readingMinutes } from '../lib/reading';
+
+interface Props {
+  post: CollectionEntry<'blog'>;
+  headings: MarkdownHeading[];
+  prev?: CollectionEntry<'blog'>;
+  next?: CollectionEntry<'blog'>;
+}
+const { post, headings, prev, next } = Astro.props;
+const { title, description, date, updated, kicker, cover, coverAlt, takeaways } = post.data;
+const fmt = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const minutes = readingMinutes(post.body);
+const toc = headings.filter(h => h.depth === 2);
+const ogImage = cover ? (await getImage({ src: cover, width: 1200, format: 'jpeg' })).src : undefined;
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  headline: title,
+  description,
+  datePublished: date.toISOString(),
+  dateModified: (updated || date).toISOString(),
+  author: { '@type': 'Organization', name: 'Drug Warz AI' },
+  publisher: { '@type': 'Organization', name: 'Drug Warz AI' },
+  ...(ogImage ? { image: new URL(ogImage, Astro.site).toString() } : {}),
+};
+---
+<BaseLayout title={`${title} — Drug Warz`} description={description} image={ogImage} ogType="article" current="blog" structuredData={structuredData} publishedTime={date.toISOString()}>
+  <article>
+    <header class="article-head">
+      <div class="wrap">
+        <p class="eyebrow">{kicker || 'Blog'}</p>
+        <h1>{title}</h1>
+        <p class="article-dek">{description}</p>
+        <p class="article-byline">
+          <time datetime={date.toISOString()}>{fmt.format(date)}</time>
+          <span>· {minutes} min read</span>
+          {updated && <span>· Updated {fmt.format(updated)}</span>}
+        </p>
+      </div>
+    </header>
+    {cover && (
+      <div class="article-cover">
+        <Image src={cover} alt={coverAlt || ''} widths={[640, 1000, 1400]} sizes="(max-width: 1000px) 92vw, 960px" loading="eager" />
+      </div>
+    )}
+    <div class="article-body wrap">
+      {takeaways && takeaways.length > 0 && (
+        <aside class="takeaways" aria-label="In short">
+          <h2>In short</h2>
+          <ul>{takeaways.map(item => <li set:html={item} />)}</ul>
+        </aside>
+      )}
+      {toc.length >= 3 && (
+        <details class="toc">
+          <summary>In this post ({toc.length} sections)</summary>
+          <ol>{toc.map(h => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
+        </details>
+      )}
+      <div class="prose">
+        <slot />
+      </div>
+    </div>
+    <footer class="article-foot">
+      <div class="wrap">
+        <div class="next-prev">
+          {prev && <a class="prev" href={`/blog/${prev.id}/`}><span>← Older</span>{prev.data.title}</a>}
+          {next && <a class="next" href={`/blog/${next.id}/`}><span>Newer →</span>{next.data.title}</a>}
+        </div>
+        <p style="display:flex;gap:12px;flex-wrap:wrap">
+          <a class="btn btn-primary" href="/game/">Play Drug Warz</a>
+          <a class="btn" href="/blog/">All posts</a>
+        </p>
+      </div>
+    </footer>
+  </article>
+</BaseLayout>

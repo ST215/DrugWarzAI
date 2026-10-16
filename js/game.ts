@@ -1701,7 +1701,7 @@ export function repayConsignment(state: GameState, dealerId: string) {
   return { success: true, message: `Paid ${money(deal.dealerCut)} to ${dealerData?.name || 'dealer'}. ${onTime ? 'Trust +10.' : 'Late, but paid.'}` };
 }
 
-function money(n: number): string { return '$' + Math.round(n).toLocaleString(); }
+function money(n: number): string { return (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString(); }
 
 // ---- Day advance (shared by travel and stay) ----
 function updateSessionHighLow(state: GameState): void {
