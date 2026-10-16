@@ -70,7 +70,7 @@ const structuredData = {
           <a class="btn btn-primary" href={`${p}/game/`}>{s('btn_play_now')}</a>
           <a class="btn" href="#how-it-plays">{s('btn_how_it_plays')}</a>
         </div>
-        <p class="counter" hidden id="visit-counter"><span class="dot"></span><b id="visit-count">—</b> {s('counter_label')}</p>
+        <p class="counter" hidden id="visit-counter"><span class="dot"></span><b id="visit-count">…</b> {s('counter_label')}</p>
       </div>
       <div class="hero-shots">
         <Image class="shot shot-desktop" src={heroDesktop} alt="Drug Warz on a desktop: the market with the burner-phone feed docked beside it" widths={[640, 960, 1280]} sizes="(max-width: 860px) 92vw, 540px" loading="eager" fetchpriority="high" />
@@ -179,16 +179,24 @@ const structuredData = {
   </section>
 
   <script is:inline>
-    // Public visit total from GoatCounter (shown only if it loads)
-    fetch('https://drugwarz.goatcounter.com/counter/TOTAL.json')
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        if (!d || !d.count) return;
-        var n = Number(String(d.count).replace(/[^0-9]/g, ''));
-        document.getElementById('visit-count').textContent = n.toLocaleString(document.documentElement.lang);
-        document.getElementById('visit-counter').hidden = false;
-      })
-      .catch(function () {});
+    // Visit total: our own /api/visits first (not blocked by content blockers,
+    // live when an API key is configured), GoatCounter's public counter as a fallback.
+    (function () {
+      var box = document.getElementById('visit-counter');
+      var out = document.getElementById('visit-count');
+      box.hidden = false;
+      function show(n) { out.textContent = Number(n).toLocaleString(document.documentElement.lang); }
+      function fail() { box.hidden = true; }
+      function fromGoatCounter() {
+        return fetch('https://drugwarz.goatcounter.com/counter/TOTAL.json')
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) { var n = d && Number(String(d.count).replace(/[^0-9]/g, '')); if (n) show(n); else fail(); });
+      }
+      fetch('/api/visits')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d && d.count) show(d.count); else return fromGoatCounter(); })
+        .catch(function () { return fromGoatCounter().catch(fail); });
+    })();
   </script>
   <script>
     // Street-terminal title reveal (same scramble effect as the game)
