@@ -31,9 +31,10 @@ import {
 } from './data.ts';
 
 import { STORYLETS, getStorylet } from './storylets.ts';
-import type { StoryKit, Storylet, Foe } from './storylets.ts';
+import type { StoryKit, Storylet, Foe } from './story-kit.ts';
+import { getArc, arcEnding } from './arcs.ts';
 
-import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob, MarketMemory, NpcDealer, TerritoryLevel, TeammateInstance, FeedKind, FeedTone, ChoiceOutcome, DirectorState, Lender, LoanState, Pace, SecurityTier } from './types.ts';
+import type { GameState, Drug, Location, Weapon, EncounterType, RandomEvent, GovernmentStrikeEvent, WealthEvent, CityItem, ActionResult, TravelResult, CombatActionResult, InteractResult, GameEvent, OwnedProperty, HighScoreEntry, CookJob, MarketMemory, NpcDealer, TerritoryLevel, TeammateInstance, FeedKind, FeedTone, ChoiceOutcome, DirectorState, Lender, LoanState, Pace, SecurityTier, ArcProgress, StoryTone } from './types.ts';
 
 // ---- Utility ----
 function rand(min: number, max: number): number {
@@ -144,7 +145,7 @@ function getFlavorMessage(category: string, key: string, ...args: unknown[]): st
 
 // ---- State Factory ----
 export function newDirector(): DirectorState {
-  return { quietDays: 0, lastFired: {}, done: [], scheduled: [], beats: 0, flags: {} };
+  return { quietDays: 0, lastFired: {}, done: [], scheduled: [], beats: 0, flags: {}, arcs: {}, lastArcDay: 0 };
 }
 
 export function createGameState(mode: string = 'classic', pace: Pace = 'street'): GameState {
@@ -460,6 +461,8 @@ export function sellDrug(state: GameState, drugId: string, quantity: number) {
 
   state.cash += totalRevenue;
   removeStock(state, drugId, quantity);
+  // Your sister works in an ER. This comes up.
+  if (drugId === 'fentanyl' && state.director) state.director.flags.fent = true;
 
   // Capture avg cost before reducing cost basis (for P&L message)
   const cb = state.costBasis?.[drugId];
@@ -532,7 +535,9 @@ export function getLenderMaxLoan(state: GameState, lender: Lender): number {
 }
 
 export function getLenderRate(state: GameState, lender: Lender): number {
-  return lender.rate * (1 - lenderRep(state, lender.id) * 0.1);
+  // Keep Vinnie's nephew employed and Vinnie lends like family
+  const family = lender.id === 'vinnie' && arcEnding(state.director, 'paulie') === 'family' ? 0.5 : 1;
+  return lender.rate * (1 - lenderRep(state, lender.id) * 0.1) * family;
 }
 
 export function payDebt(state: GameState, amount: number) {
@@ -662,14 +667,20 @@ export function getBankInterest(balance: number): number {
   return Math.round(t1 * 0.015 + t2 * 0.005 + t3 * 0.001);
 }
 
+/** Share of every deposit lost to laundering (a front of your own halves it) */
+export function getDepositFee(state: GameState): number {
+  return arcEnding(state.director, 'nia') === 'front' ? 0.1 : 0.2;
+}
+
 export function depositBank(state: GameState, amount: number) {
   const deposit = Math.min(amount, state.cash);
   if (deposit <= 0) return { success: false, message: 'No cash to deposit!' };
-  const fee = Math.round(deposit * 0.2);
+  const rate = getDepositFee(state);
+  const fee = Math.round(deposit * rate);
   const netDeposit = deposit - fee;
   state.cash -= deposit;
   state.bank += netDeposit;
-  return { success: true, message: `Deposited $${netDeposit.toLocaleString()}. Your banker takes a $${fee.toLocaleString()} laundering fee (20%).` };
+  return { success: true, message: `Deposited $${netDeposit.toLocaleString()}. ${rate < 0.2 ? 'The clinic' : 'Your banker'} takes a $${fee.toLocaleString()} laundering fee (${Math.round(rate * 100)}%).` };
 }
 
 export function withdrawBank(state: GameState, amount: number) {
@@ -838,7 +849,7 @@ function getTransitDays(fromLocationId: string, toLocationId: string): number {
  */
 export function getFlightRisk(tm: TeammateInstance): number {
   const type = TEAMMATE_TYPES.find(t => t.id === tm.type);
-  if (!type || tm.status === 'fled' || tm.earnings < 500) return 0;
+  if (!type || tm.loyal || tm.status === 'fled' || tm.earnings < 500) return 0;
   const base = (1 - type.loyalty) * 0.12;
   const temptation = Math.min(3, 1 + tm.earnings / (type.hireCost * 10));
   const tenure = Math.max(0.4, 1 - (tm.tenure || 0) * 0.02);
@@ -1787,10 +1798,24 @@ function runOvernight(state: GameState, layingLow: boolean): GameEvent[] {
   let territoryHeat = 0;
   for (const locId of Object.keys(state.territories || {})) territoryHeat += getTerritoryLevel(state, locId)?.heat ?? 0;
   const islandCooling = state.director?.flags?.island ? 4 : 0;
-  state.heat = clamp(state.heat - getHeatDecay(state.heat, layingLow) - islandCooling + Math.round(territoryHeat), 0, 100);
+  const perks = getStoryPerks(state);
+  state.heat = clamp(state.heat - getHeatDecay(state.heat, layingLow) - islandCooling - perks.cooling + Math.round(territoryHeat), 0, 100);
 
   if (state.health > 0 && state.health < state.maxHealth) {
-    state.health = clamp(state.health + 3, 0, state.maxHealth);
+    state.health = clamp(state.health + perks.regen, 0, state.maxHealth);
+  }
+
+  // A chemist on the payroll reworks whatever you're holding, a little every night
+  if (perks.purity > 0) {
+    for (const id of Object.keys(state.inventory)) {
+      if (state.inventory[id] > 0 && getStockPurity(state, id) < perks.purity) {
+        (state.stockPurity ??= {})[id] = Math.min(perks.purity, getStockPurity(state, id) + 8);
+      }
+    }
+  }
+  if (perks.income > 0) {
+    state.cash += perks.income;
+    report.income += perks.income;
   }
 
   // Heat-item diminishing returns wear off (one use every 5 days), so fixers
@@ -1806,6 +1831,23 @@ function runOvernight(state: GameState, layingLow: boolean): GameEvent[] {
   report.health = state.health - healthBefore;
   lastNight = report;
   return events;
+}
+
+/**
+ * What finished storylines leave behind for the rest of the run:
+ * extra heat cooling, faster healing, a purity floor your stash drifts up to,
+ * and nightly income.
+ */
+export function getStoryPerks(state: GameState): { cooling: number; regen: number; purity: number; income: number } {
+  const d = state.director;
+  const vale = arcEnding(d, 'vale');
+  return {
+    cooling: (arcEnding(d, 'okafor') === 'ally' ? 2 : 0) + (arcEnding(d, 'kid') === 'scholar' ? 1 : 0),
+    regen: arcEnding(d, 'nia') === 'family' ? 8 : 3,
+    purity: vale === 'partner' ? 96 : vale === 'staff' ? 80 : 0,
+    // Silk's cut scales like story money does, so it stays a nice-to-have rather than the main income
+    income: arcEnding(d, 'silk') === 'partner' ? storyStake(1200, getNetWorth(state)) : 0,
+  };
 }
 
 let lastNight: NightReport | null = null;
@@ -2308,7 +2350,9 @@ function processEvents(state: GameState): GameEvent[] {
   const isUSA = state.location.region === 'usa';
   const strikeThreshold = isUSA ? 92 : 70;
   const strikeProbMult = isUSA ? 0.3 : 0.5;
-  if (state.heat >= strikeThreshold && Math.random() < (state.heat / 100) * strikeProbMult) {
+  // The Agency looks after its assets
+  const agencyCover = arcEnding(state.director, 'agency') === 'asset' ? 0.35 : 1;
+  if (state.heat >= strikeThreshold && Math.random() < (state.heat / 100) * strikeProbMult * agencyCover) {
     const netWorth = getNetWorth(state);
     const strikePool = (isUSA ? US_STRIKE_EVENTS : INTERNATIONAL_STRIKE_EVENTS)
       .filter(s => !s.minNetWorth || netWorth >= s.minNetWorth) as GovernmentStrikeEvent[];
@@ -3103,7 +3147,18 @@ function informantTip(state: GameState): string | null {
   return best ? `${best.drug} is going for ${money(best.price)} in ${best.city} — ${money(best.profit)} over here. Good for 3 days.` : null;
 }
 
-function makeKit(state: GameState): StoryKit {
+/** Story money: `base` dollars at $25K net worth, growing with net worth^0.65 (and shrinking for the broke) */
+function storyStake(base: number, nw: number): number {
+  return roundNice(base * Math.pow(Math.max(5_000, nw) / 25_000, 0.65));
+}
+
+/** A storyline's progress record, created blank the first time it's touched */
+function arcProgress(director: DirectorState, id: string): ArcProgress {
+  if (!director.arcs) director.arcs = {};
+  return director.arcs[id] ??= { chapter: 0, status: 'active', day: 0, log: [] };
+}
+
+function makeKit(state: GameState, st?: Storylet): StoryKit {
   const nw = getNetWorth(state);
   const director = ensureDirector(state);
   const spawned: GameEvent[] = [];
@@ -3114,6 +3169,7 @@ function makeKit(state: GameState): StoryKit {
   };
   const kit: StoryKit = {
     nw,
+    day: state.day,
     city: state.location,
     security: state.security || 0,
     money: shortMoney,
@@ -3121,7 +3177,7 @@ function makeKit(state: GameState): StoryKit {
     chance: (p) => Math.random() < p,
     pick,
     // Early on (under $25K) amounts shrink too, down to ~35% for someone broke
-    stake: (base) => roundNice(base * Math.pow(Math.max(5_000, nw) / 25_000, 0.65)),
+    stake: (base) => storyStake(base, nw),
     cashPct: (p, min = 0) => Math.round(Math.max(min, state.cash * p)),
     gain: (n) => { state.cash += Math.round(n); state.highestCash = Math.max(state.highestCash, state.cash); },
     pay: (n) => { if (state.cash < n) return false; state.cash -= Math.round(n); return true; },
@@ -3169,6 +3225,13 @@ function makeKit(state: GameState): StoryKit {
     },
     crew: () => state.teammates.filter(t => t.status === 'idle' || t.status === 'working'),
     dropCrew: (id) => { state.teammates = state.teammates.filter(t => t.id !== id); },
+    addCrew: (name, typeId) => {
+      if (state.teammates.some(t => t.loyal && t.name === name)) return;
+      state.teammates.push({
+        id: `story_${name.toLowerCase()}`, type: typeId, name, location: state.location.id,
+        drugId: null, drugQty: 0, earnings: 0, daysActive: 0, tenure: 30, unpaidDays: 0, status: 'idle', loyal: true,
+      });
+    },
     fight: (foe: Foe, opener: string) => {
       const t = foe.scale === false ? 0 : threatTier(nw);
       const [l0, l1] = foe.loot || [200, 2000];
@@ -3191,6 +3254,7 @@ function makeKit(state: GameState): StoryKit {
     fightEncounter: (enc, opener) => startFight(enc, opener),
     later: (id, inDays, data) => { director.scheduled.push({ id, day: state.day + Math.max(1, inDays), data }); },
     flag: (key, value) => { if (value !== undefined) director.flags[key] = value; return director.flags[key]; },
+    bump: (key, n = 1) => (director.flags[key] = (Number(director.flags[key]) || 0) + n),
     territories: () => Object.keys(state.territories || {}),
     loseTurf: (locId) => loseTerritoryLevel(state, locId),
     cityName: (locId) => LOCATIONS.find(l => l.id === locId)?.name || locId,
@@ -3198,6 +3262,31 @@ function makeKit(state: GameState): StoryKit {
     setSecurity: (level) => { state.security = Math.max(state.security || 0, Math.min(SECURITY_TIERS.length, level)); },
     nextWeapon: () => WEAPONS.find(w => w.price > state.weapon.price && w.id !== 'fists') || null,
     giveWeapon: (w) => { state.weapon = w; if (w.ammoCapacity) state.ammo = w.ammoCapacity; },
+    purify: (min) => {
+      for (const id of Object.keys(state.inventory)) {
+        if (state.inventory[id] > 0 && getStockPurity(state, id) < min) (state.stockPurity ??= {})[id] = min;
+      }
+    },
+    arc: (id) => arcProgress(director, id),
+    chapter: (text, next) => {
+      if (!st?.arc) return;
+      const p = arcProgress(director, st.arc);
+      if (p.status === 'done') return;
+      p.chapter = Math.max(p.chapter, st.chapter ?? p.chapter + 1);
+      p.day = state.day;
+      p.next = next;
+      p.log.push({ day: state.day, chapter: p.chapter, text });
+    },
+    ending: (key, text) => {
+      if (!st?.arc) return;
+      const p = arcProgress(director, st.arc);
+      p.chapter = Math.max(p.chapter, st.chapter ?? p.chapter + 1);
+      p.status = 'done';
+      p.ending = key;
+      p.day = state.day;
+      p.next = undefined;
+      p.log.push({ day: state.day, chapter: p.chapter, text });
+    },
     spawned,
   };
   // Lender fights need their id attached; expose through a hidden helper
@@ -3210,14 +3299,23 @@ const KIND_LABEL: Record<FeedKind, string> = {
   lender: 'Lender', heat: 'Heat', territory: 'Turf', cook: 'Lab', milestone: 'Milestone', market: 'Market', news: 'News',
 };
 
+/** Illustration used when a scene doesn't name its own */
+const KIND_SCENE: Partial<Record<FeedKind, string>> = {
+  street: 'alley', combat: 'alley', plug: 'bar', crew: 'corner', money: 'office', lender: 'bar',
+  heat: 'cops', territory: 'corner', cook: 'lab', market: 'docks', news: 'office',
+};
+
 function storyEvent(state: GameState, st: Storylet, data: Record<string, any>, kit: StoryKit): GameEvent {
   const title = typeof st.title === 'function' ? st.title(state, kit, data) : st.title;
   const choices = st.choices(state, kit, data);
+  const arc = st.arc ? getArc(st.arc) : undefined;
   return {
     type: 'story',
     kind: st.kind,
     icon: st.icon,
-    kicker: `${KIND_LABEL[st.kind]} · ${state.location.name}`,
+    scene: st.scene || KIND_SCENE[st.kind] || 'alley',
+    arc: arc ? { id: arc.id, title: arc.title, who: arc.who, chapter: st.chapter ?? 1, of: arc.chapters, color: arc.color } : undefined,
+    kicker: arc ? `${arc.title} · Chapter ${st.chapter ?? 1} of ${arc.chapters}` : `${KIND_LABEL[st.kind]} · ${state.location.name}`,
     title,
     message: st.text(state, kit, data),
     choices: choices.map((c, i) => ({ label: c.label, effect: 'story', params: { i }, hint: c.hint, tone: c.tone, disabled: c.disabled })),
@@ -3228,34 +3326,77 @@ function storyEvent(state: GameState, st: Storylet, data: Record<string, any>, k
 }
 
 function storyWeight(st: Storylet, state: GameState, kit: StoryKit): number {
-  return typeof st.weight === 'function' ? st.weight(state, kit) : (st.weight ?? 1);
+  if (typeof st.weight === 'function') return st.weight(state, kit);
+  // Later chapters outweigh first ones, so a story you're deep into gets finished before another starts
+  return st.weight ?? (st.arc ? st.chapter ?? 1 : 1);
 }
 
-/** Build an event for a storylet if its requirements hold (and setup doesn't bail) */
-export function fireStorylet(state: GameState, id: string, data?: Record<string, any>): GameEvent | null {
+/** Storylines running at once; a fourth won't start until one wraps up */
+const MAX_ACTIVE_ARCS = 3;
+
+/** Is this chapter the next one due in its storyline? (Always true for scenes outside a storyline.) */
+function arcReady(state: GameState, st: Storylet, ignoreGap = false): boolean {
+  if (!st.arc) return true;
+  const director = ensureDirector(state);
+  const p = director.arcs?.[st.arc];
+  const chapter = st.chapter ?? 1;
+  if (p?.status === 'done') return false;
+  if ((p?.chapter ?? 0) !== chapter - 1) return false;
+  if (chapter === 1) {
+    const active = Object.values(director.arcs || {}).filter(a => a.status === 'active' && a.chapter > 0).length;
+    return active < MAX_ACTIVE_ARCS;
+  }
+  return ignoreGap || state.day - (p?.day ?? 0) >= Math.ceil((st.gap ?? 3) * arcTempo(state));
+}
+
+/** Classic only lasts 30 days, so storylines move at twice the speed there */
+function arcTempo(state: GameState): number {
+  return state.mode === 'classic' ? 0.5 : 1;
+}
+
+/**
+ * Build an event for a storylet if its requirements hold (and setup doesn't bail).
+ * `force` is for debugging and screenshots: it winds the storyline to the right
+ * chapter instead of refusing.
+ */
+export function fireStorylet(state: GameState, id: string, data?: Record<string, any>, force = false): GameEvent | null {
   const st = getStorylet(id);
   if (!st) return null;
-  const kit = makeKit(state);
-  if (st.when && !st.followUp && !st.when(state, kit)) return null;
+  const director = ensureDirector(state);
+  if (st.arc) {
+    if (force) {
+      const p = arcProgress(director, st.arc);
+      p.chapter = (st.chapter ?? 1) - 1; p.status = 'active'; p.ending = undefined;
+    } else if (!arcReady(state, st, !!st.followUp)) return null;
+  }
+  const kit = makeKit(state, st);
+  if (st.when && !st.followUp && !force && !st.when(state, kit)) return null;
   const dealt = st.setup ? st.setup(state, kit) : {};
   if (dealt === null) return null;
-  const director = ensureDirector(state);
   director.lastFired[st.id] = state.day;
+  if (st.arc) director.lastArcDay = state.day;
   if (st.once && !director.done.includes(st.id)) director.done.push(st.id);
   return storyEvent(state, st, { ...(data || {}), ...dealt }, kit);
 }
 
-function pickStorylet(state: GameState): GameEvent | null {
+/** Everything that could fire tonight */
+function eligibleStorylets(state: GameState): Storylet[] {
   const director = ensureDirector(state);
   const kit = makeKit(state);
-  const eligible = STORYLETS.filter(st => {
+  return STORYLETS.filter(st => {
     if (st.followUp) return false;
     if (st.once && director.done.includes(st.id)) return false;
     const last = director.lastFired[st.id];
     if (last != null && state.day - last < (st.cooldown ?? 8)) return false;
+    if (!arcReady(state, st)) return false;
     try { return !st.when || st.when(state, kit); } catch { return false; }
   });
-  // Try a few draws in case a setup bails (e.g. nothing to sell)
+}
+
+/** Weighted draw; tries a few times in case a setup bails (e.g. nothing to sell) */
+function drawStorylet(state: GameState, pool: Storylet[]): GameEvent | null {
+  const kit = makeKit(state);
+  const eligible = [...pool];
   for (let attempt = 0; attempt < 4 && eligible.length > 0; attempt++) {
     const total = eligible.reduce((sum, st) => sum + storyWeight(st, state, kit), 0);
     let roll = Math.random() * total;
@@ -3267,7 +3408,25 @@ function pickStorylet(state: GameState): GameEvent | null {
   return null;
 }
 
-/** Overnight beats: anything scheduled for today, then maybe a new scene */
+/** Days a storyline rests between chapters of any story, and how often a free beat goes to one */
+const ARC_REST_DAYS = 2;
+const ARC_SHARE = 0.65;
+
+function pickStorylet(state: GameState): GameEvent | null {
+  const director = ensureDirector(state);
+  const eligible = eligibleStorylets(state);
+  const chapters = eligible.filter(st => st.arc);
+  const scenes = eligible.filter(st => !st.arc);
+  // Storylines get first call on a beat once they've rested, so they keep moving
+  const rested = state.day - (director.lastArcDay ?? 0) >= Math.ceil(ARC_REST_DAYS * arcTempo(state));
+  if (chapters.length && rested && (scenes.length === 0 || Math.random() < ARC_SHARE)) {
+    const ev = drawStorylet(state, chapters);
+    if (ev) return ev;
+  }
+  return drawStorylet(state, scenes);
+}
+
+/** Overnight beats: anything scheduled for today, arrivals you were told to make, then maybe a new scene */
 function runDirector(state: GameState): GameEvent[] {
   const director = ensureDirector(state);
   const out: GameEvent[] = [];
@@ -3278,6 +3437,13 @@ function runDirector(state: GameState): GameEvent[] {
     if (ev) out.push(ev);
   }
   for (const beat of due.slice(2)) director.scheduled.push({ ...beat, day: state.day + 1 });
+
+  // Urgent chapters don't wait for the dice: you showed up where the story told you to be
+  if (out.length === 0) {
+    const urgent = eligibleStorylets(state).find(st => st.urgent);
+    const ev = urgent ? fireStorylet(state, urgent.id) : null;
+    if (ev) out.push(ev);
+  }
 
   const pace = paceOf(state);
   // Quiet days build pressure: 45% after a beat, then 65%, 85%…
@@ -3476,7 +3642,7 @@ export function resolveEventChoice(state: GameState, event: GameEvent, index: nu
 
   if (event.storyId) {
     const st = getStorylet(event.storyId);
-    const kit = makeKit(state);
+    const kit = makeKit(state, st);
     const data = event.storyData || {};
     const live = st?.choices(state, kit, data)[index];
     if (!st || !live) {
@@ -3485,6 +3651,8 @@ export function resolveEventChoice(state: GameState, event: GameEvent, index: nu
       const r = live.run(state, kit);
       if (typeof r === 'string') message = r; else { message = r.text; tone = r.tone || 'info'; }
       if (kit.spawned.length) events = kit.spawned;
+      // Every choice in a storyline closes its chapter; if one forgot, don't strand the story
+      if (st.arc && kit.arc(st.arc).status !== 'done' && kit.arc(st.arc).chapter < (st.chapter ?? 1)) kit.chapter(choice.label);
     }
   } else if (choice.effect.startsWith('lender_')) {
     const r = resolveLenderChoice(state, choice.effect);
@@ -3507,11 +3675,16 @@ export function resolveEventChoice(state: GameState, event: GameEvent, index: nu
 export function skipEvent(state: GameState, event: GameEvent): ChoiceOutcome | null {
   if (!event.choices || event.choices.length === 0) return null;
   let idx = event.defaultChoice ?? event.choices.length - 1;
-  if (event.choices[idx]?.disabled) idx = event.choices.findIndex(c => !c.disabled);
+  if (event.choices[idx]?.disabled) {
+    // Can't afford the cautious option: take the mildest one that's left
+    const order: (StoryTone | undefined)[] = ['safe', 'neutral', undefined, 'risky', 'bold'];
+    const open = event.choices.map((c, i) => ({ c, i })).filter(x => !x.c.disabled);
+    open.sort((a, b) => order.indexOf(a.c.tone) - order.indexOf(b.c.tone));
+    idx = open[0]?.i ?? -1;
+  }
   if (idx < 0) return null;
-  const out = resolveEventChoice(state, event, idx);
-  // Skipping never starts a fight: if the safe pick spawned one, it stays queued for the UI
-  return out;
+  // If the pick starts a fight anyway, it comes back in out.events for the UI to queue
+  return resolveEventChoice(state, event, idx);
 }
 
 // ---- Scoring ----
@@ -3645,6 +3818,11 @@ export function loadGame(): GameState | null {
     // v0.7: director, lenders, security, pace
     if (!state.pace) state.pace = 'street';
     if (!state.director) state.director = newDirector();
+    if (!state.director.arcs) state.director.arcs = {};
+    // v0.7 saves that shook hands with the Agency pick the story up from chapter 1
+    if (state.director.flags?.agency && !state.director.arcs.agency) {
+      state.director.arcs.agency = { chapter: 1, status: 'active', day: state.day, log: [{ day: state.day, chapter: 1, text: 'Shook hands with the Agency.' }], next: "A phone you don't own is going to ring." };
+    }
     if (state.debt > 0 && !state.loan) {
       state.loan = { lenderId: 'vinnie', principal: state.loanPrincipal || state.debt, rate: state.currentInterestRate || LOAN_SHARK.interestRate, borrowedDay: state.day, dueDay: state.day + 5, strikes: 0, extensions: 0 };
     }

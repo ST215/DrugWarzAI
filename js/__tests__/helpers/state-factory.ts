@@ -100,5 +100,10 @@ export function createTestState(overrides: Record<string, any> = {}) {
     precursorPrices: {},
   };
 
-  return { ...state, ...overrides };
+  const merged = { ...state, ...overrides };
+  // A debt always comes with a loan record in a real game (createGameState, loadGame)
+  if (merged.debt > 0 && merged.loan === undefined) {
+    merged.loan = { lenderId: 'vinnie', principal: merged.debt, rate: 0.1, borrowedDay: 1, dueDay: 11, strikes: 0, extensions: 0 };
+  }
+  return merged;
 }

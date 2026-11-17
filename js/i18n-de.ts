@@ -54,6 +54,21 @@ const DE: Locale = {
     'Stats': 'Statistik',
     'Help': 'Hilfe',
 
+    // v0.8: story tab, banner, recap
+    'Storylines': 'Handlungsstränge',
+    'Some people keep coming back: a kid on a bike, a detective who can\'t be bought, your sister, a chemist, a rival in a better suit. Each has a storyline of four or five chapters, a few days apart, and how it ends depends on what you chose. Endings can leave something behind for the rest of the run: faster healing, cooler heat, cheaper laundering, a crew member who never runs. The Story tab keeps the journal. Up to three storylines run at once.': 'Manche Leute tauchen immer wieder auf: ein Junge auf dem Fahrrad, eine unbestechliche Ermittlerin, deine Schwester, eine Chemikerin, ein Rivale im besseren Anzug. Jeder hat einen Handlungsstrang mit vier oder fünf Kapiteln im Abstand von ein paar Tagen, und wie er endet, hängt von deinen Entscheidungen ab. Ein Ende kann dir für den Rest des Durchgangs etwas hinterlassen: schnellere Heilung, weniger Fahndungsdruck, billigere Geldwäsche, ein Crew-Mitglied, das nie abhaut. Der Story-Tab führt das Tagebuch. Bis zu drei Handlungsstränge laufen gleichzeitig.',
+    'Story': 'Story',
+    'Prologue': 'Prolog',
+    'Wanted': 'Gesucht',
+    'Sirens': 'Sirenen',
+    'Heat is very high: raids and strikes are likely': 'Der Fahndungsdruck ist sehr hoch: Razzien und Zugriffe sind wahrscheinlich',
+    'Heat is climbing': 'Der Fahndungsdruck steigt',
+    'Where they ended up': 'Was aus ihnen wurde',
+    'What you carry': 'Was dir bleibt',
+    'Ending': 'Ende',
+    'Nobody knows your name yet. Keep working; people will find you.': 'Noch kennt niemand deinen Namen. Mach weiter; die Leute finden dich.',
+    '10% laundering fee on deposits (the clinic)': '10 % Geldwäschegebühr auf Einzahlungen (die Klinik)',
+
     // Market & trading
     'low ·': 'niedrig ·',
     'mid ·': 'mittel ·',
@@ -363,6 +378,11 @@ const DE: Locale = {
     approaching: 'Anflug auf $1…',
     arrived: 'Angekommen in $1',
     stackKicker: '$1 · $2',
+    arcKicker: '$1 · Kapitel $2 von $3',
+    arcEnd: '$1 — das Ende',
+    storyCount: '$1 von $2 Handlungssträngen gefunden · $3 abgeschlossen',
+    chapters: '$1 Kapitel',
+    chapterOf: 'Kapitel $1 von $2',
     sortHeader: '$1 $2',
     daysRemaining: 'noch $1 Tage',
     ownedCount: '($1 im Besitz)',

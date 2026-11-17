@@ -1,0 +1,168 @@
+---
+title: "The game had a story engine and no story. So we wrote seven."
+description: "Drug Warz v0.8 adds seven storylines about people who keep coming back, 28 endings that change the rest of your run, and a picture on every card. All of the art is drawn by code: there isn't an image file in it."
+date: 2026-11-17
+kicker: "Release notes · v0.8"
+cover: ./images/v0-8/title.png
+coverAlt: "The Drug Warz title screen: a neon sign over a rain-soaked city at night, with a helicopter searchlight and a car passing"
+takeaways:
+  - "<strong>Seven storylines, 41 chapters, 28 endings.</strong> A kid on a bike, a detective who can't be bought, your sister the ER nurse, a chemist, a rival, a loan shark's nephew, and people with no names."
+  - "<strong>Endings leave something behind</strong> for the rest of the run: heat that cools faster, a clinic that launders at half price, a crew member who never runs."
+  - "<strong>Every card has a picture, and every city has a skyline.</strong> 22 scenes and 19 cities, animated, in about 27 KB of drawing code. No image files."
+  - "The one-off scenes went from 44 to 61, including <strong>nine that only happen in one city</strong>. How you treat people on the street finally comes back to you."
+  - "Cautious play in Classic now ends about 5–30% poorer in simulations, depending on the strategy. <strong>Deaths did not move.</strong>"
+---
+
+import Figure from '../../components/Figure.astro';
+import Callout from '../../components/Callout.astro';
+import Stats from '../../components/Stats.astro';
+import title from './images/v0-8/title.png';
+import prologue from './images/v0-8/prologue.png';
+import chapter from './images/v0-8/chapter.png';
+import ending from './images/v0-8/ending.png';
+import storyTab from './images/v0-8/story-tab.png';
+import recap from './images/v0-8/recap.png';
+import scenes from './images/v0-8/scenes.png';
+import cities from './images/v0-8/cities.png';
+import marketDesktop from './images/v0-8/market-desktop.png';
+import marketHot from './images/v0-8/market-hot.png';
+import travelCards from './images/v0-8/travel-cards.png';
+import arrival from './images/v0-8/arrival.png';
+import fight from './images/v0-8/fight.png';
+
+[Last month](/blog/v0-7-the-city-pushes-back/) the game got a director: a small piece of code that watches how quiet things have been and decides when the city should push back. It worked. Something now asks you a question most nights.
+
+But read forty of those questions in a row and you notice what's missing. A stranger sells you a watch. A different stranger kicks in your door. A third stranger offers you a yacht. Nobody ever comes back. The engine could tell a story; it just had nobody to tell one about.
+
+This release is mostly that: people.
+
+## Seven people who want something
+
+A storyline is a run of four or five chapters about one person, a few days apart. What you chose in chapter two decides which chapter four you get.
+
+- **Deuce** is fourteen, rides a BMX, and spots an unmarked police car before you do. He's good at this. That's the problem.
+- **Detective Ines Okafor** leaves her card under your wiper. Nineteen years in narcotics and she has never taken a dollar, so you have to work out what she does take.
+- **Nia** is your sister. She works nights in an ER, cooks on Sundays, and has noticed that your mother's rent is paid three months ahead in cash.
+- **Dr. Imani Vale** tests your product at a bar and tells you it's forty percent drug and sixty percent baby formula and optimism.
+- **Silk** sells the same thing as you, two dollars cheaper, and remembers every customer's birthday.
+- **Paulie** is Vinnie the Shark's nephew. He needs work experience. He has a laminated business plan.
+- **The man in the very good suit** was already in the game, and promised to call in a favor. Until now he never did.
+
+<Figure src={chapter} src2={ending} alt="A storyline chapter on a phone: First Blood, chapter 3 of The Kid, with three choices" alt2="The last chapter of The Detective: the outcome card names the ending, Even, and what it leaves you" caption="Left: a chapter. The dots show how far along the story is. Right: a last chapter names its ending and what it leaves behind." />
+
+The chapters are short on purpose. Here's one in full:
+
+> Your sister Nia works twelve-hour shifts in the ER and still cooks on Sundays. She waits until your mouth is full. "Mama's rent got paid three months ahead. In cash." She sets down the spoon. "You want to tell me about that?"
+
+You can tell her the truth, tell her you're "in logistics", or leave an envelope and go. None of those is the right answer. They're just different sisters three weeks later.
+
+### Endings that stay with you
+
+There are 28 endings across the seven stories, and the good ones (and a few of the bad ones) change the rules for the rest of the run:
+
+| If this happens | You get |
+|---|---|
+| Okafor ends up owing you | Heat cools 2 points faster every night |
+| Deuce goes to school instead of the corner | The block looks out for you: heat cools 1 faster |
+| Nia gives you a key to her clinic | You heal 8 HP a night instead of 3 |
+| You run your cash through her clinic instead | Bank deposits cost 10% instead of 20%. She stops speaking to you. |
+| Vale becomes a partner | Everything you hold climbs toward 96% purity, a little each night |
+| Silk becomes a partner | His ports pay you a cut every night |
+| You keep Paulie | Vinnie lends at half rate, and Paulie joins your crew for good |
+
+A new **Story** tab keeps the journal: which stories you've found, a line for each chapter as you played it, and what you're carrying. Stories you haven't met show as a locked card with a one-line hint about how to find them.
+
+<Figure src={storyTab} alt="The Story tab: five storylines in progress or finished, each with a journal of what you chose, and two still locked" caption="The Story tab. Finished stories show their ending; locked ones give a hint." />
+
+And when a run ends, however it ends, you find out what became of everyone.
+
+<Figure src={recap} alt="The end-of-run screen section titled Where they ended up, with a line for each character" caption="The end of a run. Stories you left hanging say so." />
+
+### How often this happens
+
+We checked with the same bots that test the economy. Over 60 runs each, answering every card with the cautious option:
+
+<Stats items={[
+  ['~10', 'chapters in a 30-day Classic run'],
+  ['1.4', 'storylines finished in Classic'],
+  ['2.8', 'finished by day 60 in Endless'],
+]} />
+
+Classic is short, so storylines there move at double speed. Even so, one run won't show you everything, and no two runs get the same stories in the same order. Two of the stories wait on your net worth: Silk doesn't notice you until you're worth $60,000, and the Agency not until $20 million. At most three storylines run at once, and later chapters are favored over new beginnings, so a story you're deep into gets finished before another one starts.
+
+Every run now also opens the same way: one card, 4 AM, three ways to start.
+
+<Figure src={prologue} alt="The opening card: Day One, with three choices for how to start the run" variant="phone" caption="Day one. Product, carrying space, or $500 and nobody knowing your face." />
+
+## A city drawn in code
+
+The second half of this release is what all of that looks like.
+
+The old game was a tidy dark terminal. It looked fine, and it looked the same in Miami as in Kabul. Now the title screen is a rain-soaked city with a helicopter working a searchlight over it, every story card has a picture across the top, and each of the 19 cities has its own skyline.
+
+<Figure src={title} alt="The title screen: DRUG WARZ as a pink and cyan neon sign above a city skyline in the rain" caption="The title screen. The rain falls, windows switch on and off, and a car comes through every fourteen seconds." />
+
+None of it is an image. There are no PNGs, no sprites, no downloaded art. A small drawing kit knows how to make a few things (a skyline with lit windows, rain, fog, a street lamp and its cone of light, neon lettering, a person in silhouette, a car, water that reflects whatever is above it) and every picture in the game is a short list of those, composed in code and redrawn thirty times a second.
+
+<Figure src={scenes} alt="Twelve of the story illustrations: a bodega corner, a diner, a police stop, a bar, a kitchen, a lab, a hospital, docks, an ice-cream truck, an office, a canal and a night market" caption="Twelve of the 22 scene illustrations. Each is a few dozen lines of code." />
+
+The whole kit, with all 22 scenes, 19 skylines, the title and the fight effects, is about **27 KB** compressed, plus 28 KB for the two typefaces on the signs.
+
+Drawing in code also means the pictures can react. The skyline at the top of the market is the city you're in. When your heat passes 55, police lights start working the street at the bottom of it. Past 85, the helicopter shows up.
+
+<Figure src={marketDesktop} alt="The market on a wide screen with a Miami skyline banner across the top" caption="Miami at heat 30." />
+
+<Figure src={marketHot} src2={arrival} alt="New York at heat 92: sirens along the street and a helicopter searchlight, with a Wanted tag" alt2="The travel card after landing: the map is replaced by Bangkok's skyline and name" caption="Left: New York at heat 92. Right: when you land somewhere, the flight map gives way to the city." />
+
+<Figure src={cities} alt="Twelve city skylines: Miami, New York, Los Angeles, Chicago, Detroit, Portland, Medellín, Tijuana, Kabul, Amsterdam, Bangkok and Lagos" caption="Twelve of the nineteen. Smokestacks for Detroit, rain and pines for Portland, canal houses for Amsterdam, cranes for Lagos." />
+
+The travel screen uses the same skylines as thumbnails, so picking a destination is now picking a place and not a row in a list.
+
+<Figure src={travelCards} alt="Travel cards, each with a small skyline of its city across the top" />
+
+Fights got the same treatment. Guns throw tracers and a muzzle flash; a hit throws sparks. The hit number used to land on top of the fighter's name, which had been wrong since v0.7 and is fixed.
+
+<Figure src={fight} alt="A fight card: a pistol round hitting the other side, with sparks and a damage number" variant="phone" caption="A round landing. With reduced motion turned on in your system settings, all of this stays still." />
+
+## The street keeps score now
+
+Three things in the old game set a flag and then nothing ever read it. Helping the old lady being mugged raised a "street reputation" number. Robbing a shaking man of his watch raised "bad karma". Shaking hands with the Agency promised a favor.
+
+All three now pay off. Look after the block enough and, the night a police sweep comes through, a neighbor you've never spoken to opens her door and six apartments pass you along like a bucket brigade. Step on enough people and somebody's brother is waiting by your car with a bat. And the Agency's phone does ring: there's a crate, a city, and a deadline, and the story notices when you actually arrive.
+
+There are also nine new scenes tied to a place: a hurricane in Miami, a blackout in New York, a tunnel under a taquería in Tijuana, stall 44 at a Bangkok night market, a village in Afghanistan that wants a well and not your money.
+
+## What it did to the balance
+
+Stories cost money. A cautious player pays a night manager, sends a kid to his aunt's for the summer, hires a lawyer. So we ran the economy bots before and after: 1,500 Classic games and 300 Endless games per strategy, same settings.
+
+| | Before | After |
+|---|---|---|
+| Classic, empire-building bot, median | $5.8M | **$4.0M** |
+| Classic, heat-managing bot, median | $5.5M | **$5.2M** |
+| Classic, greedy trader, median | $3.0M | **$2.7M** |
+| Classic deaths (all three) | 0.2–0.5% | **0.3–0.4%** |
+| Endless, empire-building bot, median | $210M | **$195M** |
+| Endless runs reaching $1 billion | 13.7% | **12.3%** |
+
+So cautious play got somewhat poorer, the empire-builder most of all, and nothing got more lethal. Those bots always take the safe option and never chase an ending, so they pay for the stories and collect none of the rewards. A person who steers toward the chemist or the detective should come out ahead of them. We haven't measured that yet, because it needs a bot that plays for endings, and we don't have one.
+
+<Callout title="We made it worse first" tone="warn">
+The first version cut the empire-builder's Classic median to $3.6M. The cause was a handful of chapters where the "safe" answer was also the expensive one, so pressing Skip on a pile of cards could cost six figures without your choosing it. Those answers are now cheap or free, and one chapter got a new fourth option that costs nothing.
+</Callout>
+
+## Smaller things
+
+- **Skip never picks a fight.** If you couldn't afford the cautious answer, Skip used to take the first one you could, which was sometimes "pull your piece". It now takes the mildest answer that's open.
+- **Help moved under Stats**, and the tab it used to occupy is Story. Nine tabs was already the limit on a phone.
+- **The edges of the screen react.** They pulse red and blue when your heat is past 80, and red when your health is under a quarter.
+- **Money looks like money.** A sale throws bills from the cash readout, more of them for bigger sales.
+- **The tests grew** from 430 to 456, plus 31 that drive a real browser. Two tests that were failing when we started are fixed.
+
+## What we didn't do
+
+The story text is English only. The interface around it is translated into German, Spanish, Portuguese and French by machine, as before, and says so. Translating forty chapters of jokes about a man who wears a tracksuit to funerals is a job for a person.
+
+And nobody outside the project has played the stories yet. The bots can tell us a chapter fires on time and never breaks the save. They can't tell us whether Paulie is funny.
+
+[Play Drug Warz](/game/). Somebody is going to leave a card under your wiper.

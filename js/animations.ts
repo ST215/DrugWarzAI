@@ -9,10 +9,7 @@ import {
   animate, stagger, createTimeline, createDraggable, createDrawable, createMotionPath, scrambleText, spring,
 // @ts-expect-error served from /vendor (copied from node_modules at build; Pages uploads skip node_modules)
 } from '../vendor/anime.esm.min.js';
-
-interface Particle {
-  x: number; y: number; vx: number; vy: number; r: number; alpha: number;
-}
+import { mountCity } from './scenes.ts';
 
 /** Users who asked for less motion get instant state changes */
 export function reducedMotion(): boolean {
@@ -123,7 +120,7 @@ export function animateEventIn(overlayEl: HTMLElement, modalEl: HTMLElement): vo
   tl.add(modalEl, phone
     ? { translateY: ['40%', '0%'], opacity: [0, 1], ease: SOFT }
     : { scale: [0.92, 1], translateY: [24, 0], opacity: [0, 1], ease: SNAPPY });
-  const parts = modalEl.querySelectorAll(':scope > .ev-top, :scope > .ev-icon, :scope > .ev-message, :scope > .ev-details, :scope > .chips, :scope > .ev-chose, :scope > .digest-list > li, :scope > .cb-versus, :scope > .cb-odds');
+  const parts = modalEl.querySelectorAll(':scope > .ev-top, :scope > .ev-icon, :scope > .ev-ending, :scope > .ev-message, :scope > .ev-details, :scope > .chips, :scope > .ev-chose, :scope > .digest-list > li, :scope > .cb-versus, :scope > .cb-odds');
   if (parts.length) tl.add(parts, { opacity: [0, 1], translateY: [10, 0], duration: 320, delay: stagger(45) }, '-=260');
   const choices = modalEl.querySelectorAll(':scope .ev-choice, :scope > .ev-continue, :scope > .ev-skip, :scope .cb-act');
   if (choices.length) tl.add(choices, { opacity: [0, 1], translateY: [14, 0], scale: [0.98, 1], duration: 300, delay: stagger(55) }, '-=200');
@@ -257,7 +254,7 @@ export function combatStinger(modalEl: HTMLElement, text: string, cls: string): 
 }
 
 // ---- Travel: a route that draws itself, a plane that flies it ----
-export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toCity: string, fromCoords: { x: number; y: number } | undefined, toCoords: { x: number; y: number } | undefined): Promise<void> {
+export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toCity: string, fromCoords: { x: number; y: number } | undefined, toCoords: { x: number; y: number } | undefined, toId = '', toBlurb = ''): Promise<void> {
   return new Promise<void>(resolve => {
     const modal = overlayEl.querySelector('.event-modal') as HTMLElement;
     modal.className = 'event-modal travel-card';
@@ -283,6 +280,10 @@ export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toC
         <div class="travel-label travel-label-from" style="left:${fx}%;top:${fy + 5}%;">${fromCity}</div>
         <div class="travel-label travel-label-to" style="left:${tx}%;top:${ty + 5}%;">${toCity}</div>
         <div class="travel-plane" id="travel-plane"><span>✈️</span></div>
+        <div class="travel-arrival" id="travel-arrival">
+          <canvas aria-hidden="true"></canvas>
+          <div class="travel-arrival-text"><div class="travel-arrival-city">${toCity}</div><div class="travel-arrival-blurb">${toBlurb}</div></div>
+        </div>
       </div>
       <div class="travel-status" id="travel-status">Departing ${fromCity}…</div>
       <div class="travel-skip">Tap to skip</div>
@@ -318,7 +319,22 @@ export function animateTravelModal(overlayEl: HTMLElement, fromCity: string, toC
 
     if (reducedMotion()) { setTimeout(finish, 350); return; }
 
-    const tl = createTimeline({ onComplete: () => setTimeout(finish, 160) });
+    // After the flight: the map gives way to the city you just landed in
+    const arrival = modal.querySelector('#travel-arrival') as HTMLElement;
+    const land = () => {
+      if (finished) return;
+      if (!toId) { setTimeout(finish, 160); return; }
+      arrival.classList.add('show');
+      mountCity(arrival.querySelector('canvas') as HTMLCanvasElement, toId);
+      statusEl.classList.add('arrived');
+      statusEl.textContent = `Arrived in ${toCity}`;
+      animate(arrival, { opacity: [0, 1], duration: 320, ease: 'outQuad' });
+      animate(arrival.querySelector('.travel-arrival-text'), { opacity: [0, 1], translateY: [10, 0], duration: 380, delay: 120, ease: 'outQuart' });
+      scramble(arrival.querySelector('.travel-arrival-city'), { text: toCity, chars: 'A-Z', duration: 420, delay: 120 });
+      setTimeout(finish, 1150);
+    };
+
+    const tl = createTimeline({ onComplete: land });
     tl.add(modal, { opacity: [0, 1], scale: [0.95, 1], duration: 260, ease: SNAPPY })
       .add(createDrawable(pathEl), { draw: ['0 0', '0 1'], duration: 820, ease: 'inOutQuad' }, 120)
       .add(planeEl, { ...createMotionPath(pathEl), duration: 820, ease: 'inOutQuad' }, 120)
@@ -408,96 +424,9 @@ export function animateTitle(container: HTMLElement): void {
   const words = container.querySelectorAll('.game-title > span');
   if (words.length) words.forEach((w, i) => scramble(w, { text: w.textContent || '', chars: 'A-Z#%$&', duration: 700, delay: 120 + i * 160 }));
   else if (title) scramble(title, { text: title.textContent || '', duration: 700 });
-  animate(container.querySelectorAll('.title-subtitle, .title-tagline, .title-buttons > *'), {
+  animate(container.querySelectorAll('.title-subtitle, .title-buttons'), {
     opacity: [0, 1], translateY: [12, 0], delay: stagger(70, { start: 420 }), duration: 420, ease: 'outQuart',
   });
-}
-
-// ---- Particles background ----
-export class ParticleBackground {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  particles: Particle[];
-  running: boolean;
-
-  constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
-    this.particles = [];
-    this.running = false;
-    this.resize();
-    window.addEventListener('resize', () => this.resize());
-    // Don't burn battery drawing a hidden tab
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.running = false;
-      else if (!this.running && this.particles.length) { this.running = true; this.loop(); }
-    });
-  }
-
-  resize(): void {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
-  }
-
-  init(count: number = 40): void {
-    if (reducedMotion()) count = Math.min(count, 12);
-    this.particles = [];
-    for (let i = 0; i < count; i++) {
-      this.particles.push({
-        x: Math.random() * this.canvas.width,
-        y: Math.random() * this.canvas.height,
-        vx: (Math.random() - 0.5) * 0.3,
-        vy: (Math.random() - 0.5) * 0.3,
-        r: Math.random() * 1.5 + 0.5,
-        alpha: Math.random() * 0.15 + 0.05,
-      });
-    }
-    if (!this.running) {
-      this.running = true;
-      this.loop();
-    }
-  }
-
-  loop(): void {
-    if (!this.running) return;
-    const { ctx, canvas, particles } = this;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    for (const p of particles) {
-      p.x += p.vx;
-      p.y += p.vy;
-      if (p.x < 0) p.x = canvas.width;
-      if (p.x > canvas.width) p.x = 0;
-      if (p.y < 0) p.y = canvas.height;
-      if (p.y > canvas.height) p.y = 0;
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${p.alpha})`;
-      ctx.fill();
-    }
-
-    for (let i = 0; i < particles.length; i++) {
-      for (let j = i + 1; j < particles.length; j++) {
-        const dx = particles[i].x - particles[j].x;
-        const dy = particles[i].y - particles[j].y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 120) {
-          ctx.beginPath();
-          ctx.moveTo(particles[i].x, particles[i].y);
-          ctx.lineTo(particles[j].x, particles[j].y);
-          ctx.strokeStyle = `rgba(255,255,255,${0.03 * (1 - dist / 120)})`;
-          ctx.stroke();
-        }
-      }
-    }
-
-    requestAnimationFrame(() => this.loop());
-  }
-
-  stop(): void {
-    this.running = false;
-  }
 }
 
 // ---- Animated Counter ----

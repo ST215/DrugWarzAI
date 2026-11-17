@@ -59,9 +59,12 @@ describe('Simulation — balance checks', () => {
   });
 
   it('fentanyl rush has high death rate (risk/reward)', () => {
-    // Fentanyl generates the most heat → more encounters → more deaths
-    // With current balance, combat is very deadly — all strategies have high death rates
-    expect(fentanylAgg.deathRate).toBeGreaterThanOrEqual(randomAgg.deathRate);
+    // Fentanyl generates the most heat → more encounters → more deaths.
+    // These naive bots die about half the time either way, and 200 games can't
+    // separate two rates that close (±7 points of noise), so this only checks
+    // that rushing fentanyl is at least as deadly as playing at random, within that noise.
+    expect(fentanylAgg.deathRate).toBeGreaterThanOrEqual(randomAgg.deathRate - 0.1);
+    expect(fentanylAgg.deathRate).toBeGreaterThan(0.3);
   });
 
   it('greedy strategy outperforms random on median net worth', () => {

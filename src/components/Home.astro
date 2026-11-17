@@ -26,7 +26,7 @@ const posts = (await getCollection('blog', ({ data }) => !data.draft))
 const steps = [
   { title: s('run_1_title'), body: s('run_1_body'), img: stepDebt, alt: 'The market on day one with the loan countdown in the top bar', phone: true },
   { title: s('run_2_title'), body: s('run_2_body'), img: stepMarket, alt: 'Market prices with CHEAP and PRICEY tags, purity and trends', phone: false },
-  { title: s('run_3_title'), body: s('run_3_body'), img: stepStory, alt: 'A story event card with three choices and their odds', phone: true },
+  { title: s('run_3_title'), body: s('run_3_body'), img: stepStory, alt: 'A storyline chapter: an illustrated card about a kid called Deuce, with three choices', phone: true },
   { title: s('run_4_title'), body: s('run_4_body'), img: stepEmpire, alt: 'The lender ladder from Vinnie the Shark to La Viuda', phone: false },
 ];
 
@@ -43,7 +43,7 @@ const facts = [
   { n: String(LOCATIONS.length), label: s('fact_cities') },
   { n: String(DRUGS.length), label: s('fact_drugs') },
   { n: `${STORYLETS.length}`, label: s('fact_events') },
-  { n: '430+', label: s('fact_tests') },
+  { n: '480+', label: s('fact_tests') },
 ];
 
 const dateFmt = new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -73,8 +73,8 @@ const structuredData = {
         <p class="counter" hidden id="visit-counter"><span class="dot"></span><span><b id="visit-count">…</b> {s('counter_label')} <small>GoatCounter</small></span><span id="cf-visits" hidden>· <b id="cf-count"></b> <small>Cloudflare</small></span></p>
       </div>
       <div class="hero-shots">
-        <Image class="shot shot-desktop" src={heroDesktop} alt="Drug Warz on a desktop: the market with the burner-phone feed docked beside it" widths={[640, 960, 1280]} sizes="(max-width: 860px) 92vw, 540px" loading="eager" fetchpriority="high" />
-        <Image class="shot shot-phone" src={heroPhone} alt="Drug Warz on a phone: a story event asking what to do" widths={[240, 400]} sizes="(max-width: 860px) 36vw, 210px" loading="eager" />
+        <Image class="shot shot-desktop" src={heroDesktop} alt="Drug Warz on a desktop: the market under a skyline of the city you are in, with the burner-phone feed docked beside it" widths={[640, 960, 1280]} sizes="(max-width: 860px) 92vw, 540px" loading="eager" fetchpriority="high" />
+        <Image class="shot shot-phone" src={heroPhone} alt="Drug Warz on a phone: an illustrated storyline chapter asking what to do" widths={[240, 400]} sizes="(max-width: 860px) 36vw, 210px" loading="eager" />
       </div>
     </div>
   </section>

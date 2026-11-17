@@ -4,6 +4,8 @@
 
 import { DRUGS, LOCATIONS, WEAPONS, PROPERTIES, CITY_ITEMS, TEAMMATE_TYPES, NPC_DEALERS, LOAN_SHARK, TECH_STACK, HELP_SECTIONS, PRECURSORS, RECIPES, LAB_UPGRADES, TERRITORY_LEVELS, PLUG_BUYOUT_TRUST, LENDERS, SECURITY_TIERS, PACE_CONFIG } from './data.ts';
 import { icon } from './icons.ts';
+import { ARCS, storyRecap } from './arcs.ts';
+import { cityThumb } from './scenes.ts';
 import { translationNote } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import {
@@ -49,6 +51,8 @@ import {
   isLenderHostile,
   getSecurity,
   estimateWinChance,
+  getDepositFee,
+  getStoryPerks,
 } from './game.ts';
 import type { NightReport } from './game.ts';
 import type { GameState, EncounterType, GameEvent, HighScoreEntry, NetWorthEntry, FeedKind, FeedTone, ChoiceOutcome, Pace } from './types.ts';
@@ -129,15 +133,17 @@ function sparklineSVG(dataPoints: number[]): string {
 // ---- Title Screen ----
 export function renderTitleScreen(container: HTMLElement, handlers: { hasSave: boolean; onNewGame: () => void; onContinue: () => void; onHighScores: () => void; onHelp: () => void }): void {
   container.innerHTML = `
-    <h1 class="game-title" aria-label="Drug Warz"><span>DRUG</span> <span class="warz">WARZ</span></h1>
-    <p class="title-subtitle">Buy Low. Sell High. Survive.</p>
-    <p class="title-tagline">A classic reimagined for the modern browser. No frameworks. Pure code.</p>
-    ${translationNote() ? `<p class="title-tagline title-note">${translationNote()}</p>` : ''}
+    <div class="title-sign">
+      <h1 class="game-title" aria-label="Drug Warz"><span>DRUG</span> <span class="warz">WARZ</span></h1>
+      <p class="title-subtitle">Buy Low. Sell High. Survive.</p>
+    </div>
     <div class="title-buttons">
       <button class="btn btn-primary btn-full" id="btn-new-game">New Game</button>
       <button class="btn btn-full" id="btn-continue" style="display:none">Continue</button>
       <button class="btn btn-full" id="btn-high-scores">High Scores</button>
       <button class="btn btn-full" id="btn-help-title">How to Play</button>
+      <p class="title-tagline">A classic reimagined for the modern browser. No frameworks. Pure code.</p>
+      ${translationNote() ? `<p class="title-tagline title-note">${translationNote()}</p>` : ''}
     </div>
   `;
   $('#btn-new-game', container)!.addEventListener('click', handlers.onNewGame);
@@ -275,8 +281,8 @@ export const GAME_TABS: readonly { id: string; label: string; icon: IconName }[]
   { id: 'team', label: 'Crew', icon: 'crew' },
   { id: 'shop', label: 'Shop', icon: 'shop' },
   { id: 'finance', label: 'Bank', icon: 'bank' },
+  { id: 'story', label: 'Story', icon: 'story' },
   { id: 'stats', label: 'Stats', icon: 'stats' },
-  { id: 'help', label: 'Help', icon: 'help' },
 ];
 
 export function renderGameNav(navEl: HTMLElement, activeTab: string, handlers: { onTabChange: (tab: string) => void }, badges: Record<string, boolean> = {}): void {
@@ -405,7 +411,19 @@ export function renderMarket(container: HTMLElement, state: GameState, handlers:
   const sortLabel = (key: typeof _marketSortKey, label: string) =>
     `<th class="sortable${_marketSortKey === key ? ' sorted' : ''}" data-sort="${key}">${label}${_marketSortKey === key ? (_marketSortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
 
+  const turf = getTerritoryLevel(state, state.location.id);
   container.innerHTML = `
+    <div class="city-banner" style="--city:${state.location.color}">
+      <canvas data-city="${state.location.id}" data-heat="${state.heat}" aria-hidden="true"></canvas>
+      <div class="city-banner-text">
+        <div class="city-name">${state.location.name}</div>
+        <div class="city-sub">${state.location.description}</div>
+      </div>
+      <div class="city-banner-tags">
+        ${turf ? `<span class="city-tag yours">🏴 ${turf.name}</span>` : ''}
+        ${state.heat >= 85 ? '<span class="city-tag hot" title="Heat is very high: raids and strikes are likely">Wanted</span>' : state.heat >= 55 ? '<span class="city-tag warm" title="Heat is climbing">Sirens</span>' : ''}
+      </div>
+    </div>
     ${logHtml}
     <div class="market-bar">
       <div class="inventory-stats">
@@ -725,6 +743,7 @@ export function renderTravel(container: HTMLElement, state: GameState, handlers:
 
       html += `
         <div class="location-card ${isCurrent ? 'current' : ''}" data-loc="${loc.id}" style="--card-color:${loc.color};" ${isCurrent ? '' : 'role="button" tabindex="0"'}>
+          <div class="location-thumb" style="background-image:url(${cityThumb(loc.id)})"></div>
           <div class="location-name">${loc.name}</div>
           <div class="location-desc">${loc.description}</div>
           <div class="location-danger">Danger: <span class="danger-dots">${dangerDots}</span>${emptyDots}</div>
@@ -1294,7 +1313,7 @@ export function renderFinance(container: HTMLElement, state: GameState, handlers
         <h3>Bank</h3>
         <div class="finance-amount" style="color:var(--accent)">${money(state.bank)}</div>
         <p class="finance-note">Cash on hand: ${money(state.cash)}${propIncome > 0 ? ` | Property income: ${money(propIncome)}/day` : ''}</p>
-        <p class="finance-note warn">20% laundering fee on deposits</p>
+        <p class="finance-note warn">${Math.round(getDepositFee(state) * 100)}% laundering fee on deposits${getDepositFee(state) < 0.2 ? ' (the clinic)' : ''}</p>
         <p class="finance-note">Interest: 1.5%/day on the first $100K, 0.5% to $1M, 0.1% above${state.bank > 0 ? ` · earning ${money(getBankInterest(state.bank))}/day` : ''}</p>
         <div class="finance-input-group">
           <input type="number" inputmode="numeric" class="finance-input" id="bank-amount" placeholder="Amount" min="1">
@@ -1416,6 +1435,7 @@ export function renderCombat(overlay: HTMLElement, state: GameState): void {
   const recent = combat.log.slice(-6).reverse();
 
   modal.innerHTML = `
+    <div class="ev-scene ev-scene-slim"><canvas data-city="${state.location.id}" data-heat="${law ? 95 : Math.max(state.heat, 60)}" aria-hidden="true"></canvas></div>
     <div class="ev-top"><span class="ev-kicker">${icon('combat')} Fight · ${escapeHtml(state.location.name)}</span>${combat.braced ? '<span class="ev-count">In cover</span>' : ''}</div>
     <div class="cb-versus">
       <div class="cb-side cb-you" id="cb-you">
@@ -1509,6 +1529,10 @@ export interface EventViewOptions {
   total?: number;
   /** Decisions left after this one that "skip" would auto-answer */
   skippable?: number;
+  /** Where you are, so pictures can use the right skyline */
+  city?: string;
+  /** Set on the outcome card of a storyline's last chapter */
+  ending?: { arc: string; title: string; perk?: string; tone: 'good' | 'bad' | 'mixed' };
 }
 
 function queueBits(opts: EventViewOptions): { count: string; skip: string } {
@@ -1518,11 +1542,29 @@ function queueBits(opts: EventViewOptions): { count: string; skip: string } {
   return { count, skip };
 }
 
+/** Illustration for cards that don't come from a story scene */
+const TYPE_SCENE: Record<string, string> = {
+  lender: 'bar', lender_collect: 'alley', turf_war: 'corner', government_strike: 'cops', consignment_default: 'docks',
+  security: 'office', milestone: 'street', city_stay: 'street', interactive: 'alley',
+};
+
+/** The picture across the top of a card, with the scene's emoji as a badge */
+function sceneHeader(e: GameEvent, city?: string): string {
+  const scene = e.scene || TYPE_SCENE[e.type];
+  if (!scene) return e.icon ? `<div class="ev-icon" aria-hidden="true">${e.icon}</div>` : '';
+  return `
+    <div class="ev-scene${e.arc ? ' has-arc' : ''}"${e.arc ? ` style="--arc:${e.arc.color}"` : ''}>
+      <canvas data-scene="${scene}"${city ? ` data-city="${city}"` : ''} aria-hidden="true"></canvas>
+      ${e.icon ? `<span class="ev-badge" aria-hidden="true">${e.icon}</span>` : ''}
+      ${e.arc ? `<span class="ev-arc"><span class="ev-arc-who">${escapeHtml(e.arc.who)}</span><span class="ev-pips" aria-label="Chapter ${e.arc.chapter} of ${e.arc.of}">${Array.from({ length: e.arc.of }, (_, i) => `<i class="${i < e.arc!.chapter ? 'on' : ''}"></i>`).join('')}</span></span>` : ''}
+    </div>`;
+}
+
 export function renderEvent(overlay: HTMLElement, eventData: GameEvent, opts: EventViewOptions = {}): void {
   const kind = eventKind(eventData);
   const tone = eventTone(eventData);
   const modal = $('.event-modal', overlay)!;
-  modal.className = `event-modal ev-card tone-${tone} ${eventData.type === 'government_strike' ? 'government-strike' : ''} ${eventData.type === 'milestone' ? 'milestone' : ''}`;
+  modal.className = `event-modal ev-card tone-${tone} ${eventData.type === 'government_strike' ? 'government-strike' : ''} ${eventData.type === 'milestone' ? 'milestone' : ''} ${eventData.arc ? 'is-arc' : ''}`;
   modal.onclick = null;
   modal.oninput = null;
   const { count, skip } = queueBits(opts);
@@ -1537,8 +1579,8 @@ export function renderEvent(overlay: HTMLElement, eventData: GameEvent, opts: Ev
     : `<button class="btn btn-primary ev-continue" id="btn-dismiss-event">Continue</button>`;
 
   modal.innerHTML = `
-    <div class="ev-top"><span class="ev-kicker">${icon(KIND_ICON[kind])} ${escapeHtml(eventData.kicker || `${KIND_LABEL[kind]}`)}</span>${count}</div>
-    ${eventData.icon ? `<div class="ev-icon" aria-hidden="true">${eventData.icon}</div>` : ''}
+    ${sceneHeader(eventData, opts.city)}
+    <div class="ev-top"><span class="ev-kicker">${icon(eventData.arc ? 'story' : KIND_ICON[kind])} ${escapeHtml(eventData.kicker || `${KIND_LABEL[kind]}`)}</span>${count}</div>
     <h2 class="ev-title">${escapeHtml(eventData.title)}</h2>
     <p class="ev-message">${escapeHtml(eventData.message)}</p>
     ${eventData.details?.length ? `<ul class="ev-details">${eventData.details.map(d => `<li>${escapeHtml(d)}</li>`).join('')}</ul>` : ''}
@@ -1551,15 +1593,17 @@ export function renderEvent(overlay: HTMLElement, eventData: GameEvent, opts: Ev
 export function renderOutcome(overlay: HTMLElement, eventData: GameEvent, choiceLabel: string, outcome: ChoiceOutcome, opts: EventViewOptions = {}): void {
   const modal = $('.event-modal', overlay)!;
   const tone = outcome.tone || 'info';
-  modal.className = `event-modal ev-card ev-outcome tone-${tone}`;
+  modal.className = `event-modal ev-card ev-outcome tone-${tone} ${eventData.arc ? 'is-arc' : ''}`;
   modal.onclick = null;
   const { count, skip } = queueBits(opts);
   const fight = outcome.events?.some(e => e.type === 'combat');
   modal.innerHTML = `
-    <div class="ev-top"><span class="ev-kicker">${icon(KIND_ICON[eventKind(eventData)])} ${escapeHtml(eventData.title)}</span>${count}</div>
+    ${sceneHeader(eventData, opts.city)}
+    <div class="ev-top"><span class="ev-kicker">${icon(eventData.arc ? 'story' : KIND_ICON[eventKind(eventData)])} ${escapeHtml(eventData.title)}</span>${count}</div>
     <div class="ev-chose">You: ${escapeHtml(choiceLabel)}</div>
     <p class="ev-message ev-result">${escapeHtml(outcome.message)}</p>
     ${chipsHtml(outcome.chips)}
+    ${opts.ending ? `<div class="ev-ending tone-${opts.ending.tone}"><span class="ev-ending-label">${escapeHtml(opts.ending.arc)} — the end</span><b>${escapeHtml(opts.ending.title)}</b>${opts.ending.perk ? `<span class="ev-ending-perk">${escapeHtml(opts.ending.perk)}</span>` : ''}</div>` : ''}
     <button class="btn ${fight ? 'btn-danger' : 'btn-primary'} ev-continue" id="btn-dismiss-event">${fight ? 'Fight' : 'Continue'}</button>
     ${fight ? '' : skip}
   `;
@@ -1580,6 +1624,7 @@ export function renderDigest(overlay: HTMLElement, state: GameState, items: Game
     if (night.heat) summary.push(`${night.heat > 0 ? '+' : ''}${night.heat} heat`);
   }
   modal.innerHTML = `
+    <div class="ev-scene ev-scene-slim"><canvas data-city="${state.location.id}" data-heat="${state.heat}" aria-hidden="true"></canvas></div>
     <div class="ev-top"><span class="ev-kicker">${icon('news')} Overnight · Day ${state.day} · ${escapeHtml(state.location.name)}</span>${count}</div>
     <h2 class="ev-title">Morning Report</h2>
     ${chipsHtml(summary)}
@@ -1659,6 +1704,7 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
       <div class="stat-card"><div class="stat-label">Gov Strikes</div><div class="stat-value">${state.governmentStrikes}</div></div>
       <div class="stat-card"><div class="stat-label">Territory</div><div class="stat-value">${territories}/${NPC_DEALERS.length}${state.kingpin ? ' 👑' : ''}</div></div>
     </div>
+    ${recapHtml(state)}
     <div class="highscore-input">
       <input type="text" id="player-name" placeholder="Your name" maxlength="12">
       <button class="btn btn-primary" id="btn-save-score">Save</button>
@@ -1683,6 +1729,81 @@ export function renderGameOver(container: HTMLElement, state: GameState, handler
   });
   $('#btn-play-again', container)!.addEventListener('click', handlers.onPlayAgain);
   $('#btn-main-menu', container)!.addEventListener('click', handlers.onMainMenu);
+}
+
+// ---- Story ----
+/** "Where they ended up": one line for each storyline you touched, shown when the run ends */
+function recapHtml(state: GameState): string {
+  const recap = storyRecap(state.director);
+  if (recap.length === 0) return '';
+  return `
+    <section class="recap">
+      <h3 class="recap-title">Where they ended up</h3>
+      <ul class="recap-list">
+        ${recap.map(r => `
+          <li class="recap-item ${r.ending ? `tone-${r.ending.tone}` : 'open'}" style="--arc:${r.arc.color}">
+            <span class="recap-ico" aria-hidden="true">${r.arc.icon}</span>
+            <div><div class="recap-who">${escapeHtml(r.arc.who)}${r.ending ? ` <span class="recap-ending">${escapeHtml(r.ending.title)}</span>` : ''}</div><p>${escapeHtml(r.text)}</p></div>
+          </li>`).join('')}
+      </ul>
+    </section>`;
+}
+
+/** The Story tab: every storyline, how far along it is, and what its ending left you */
+export function renderStory(container: HTMLElement, state: GameState): void {
+  const arcs = state.director?.arcs || {};
+  const started = ARCS.filter(a => (arcs[a.id]?.chapter ?? 0) > 0);
+  const finished = started.filter(a => arcs[a.id].status === 'done').length;
+  const perks = getStoryPerks(state);
+  const lasting: string[] = [];
+  for (const a of started) {
+    const p = arcs[a.id];
+    const perk = p.status === 'done' && p.ending ? a.endings[p.ending]?.perk : undefined;
+    if (perk) lasting.push(`<li><span aria-hidden="true">${a.icon}</span> ${escapeHtml(perk)}</li>`);
+  }
+  if (state.director?.flags?.dog) lasting.push('<li><span aria-hidden="true">🐕</span> Tank barks at anything that moves: better odds when someone breaks in.</li>');
+  if (state.director?.flags?.island) lasting.push('<li><span aria-hidden="true">🏝️</span> Your island: heat cools 4 faster every night.</li>');
+
+  // Stories in motion first, then finished ones, then the ones you haven't met
+  const rank = (id: string) => { const p = arcs[id]; return !p || p.chapter === 0 ? 2 : p.status === 'done' ? 1 : 0; };
+  const cards = [...ARCS].sort((a, b) => rank(a.id) - rank(b.id)).map(a => {
+    const p = arcs[a.id];
+    const chapter = p?.chapter ?? 0;
+    const pips = Array.from({ length: a.chapters }, (_, i) => `<i class="${i < chapter ? 'on' : ''}"></i>`).join('');
+    if (!p || chapter === 0) {
+      return `
+        <article class="arc-card locked" style="--arc:${a.color}">
+          <header class="arc-head"><span class="arc-ico" aria-hidden="true">${icon('lock')}</span><div><h3 class="arc-title">???</h3><div class="arc-role">${a.chapters} chapters</div></div></header>
+          <p class="arc-tease">${escapeHtml(a.tease)}</p>
+        </article>`;
+    }
+    const ending = p.status === 'done' && p.ending ? a.endings[p.ending] : undefined;
+    return `
+      <article class="arc-card ${ending ? `done tone-${ending.tone}` : 'active'}" style="--arc:${a.color}">
+        <header class="arc-head">
+          <span class="arc-ico" aria-hidden="true">${a.icon}</span>
+          <div><h3 class="arc-title">${escapeHtml(a.title)}</h3><div class="arc-role">${escapeHtml(a.who)} · ${escapeHtml(a.role)}</div></div>
+          <span class="arc-pips" aria-label="Chapter ${chapter} of ${a.chapters}">${pips}</span>
+        </header>
+        ${ending
+          ? `<div class="arc-ending"><span>Ending</span><b>${escapeHtml(ending.title)}</b></div>${ending.perk ? `<p class="arc-perk">${escapeHtml(ending.perk)}</p>` : ''}`
+          : p.next ? `<p class="arc-next">${escapeHtml(p.next)}</p>` : ''}
+        <ol class="arc-log">
+          ${p.log.map(l => `<li><span class="arc-day">Day ${l.day}</span>${escapeHtml(l.text)}</li>`).join('')}
+        </ol>
+      </article>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="story-head">
+      <h2 class="story-title">Story</h2>
+      <p class="story-sub">${started.length === 0
+        ? 'Nobody knows your name yet. Keep working; people will find you.'
+        : `${started.length} of ${ARCS.length} storylines found · ${finished} finished`}</p>
+    </div>
+    ${lasting.length ? `<section class="story-perks"><h3>What you carry</h3><ul>${lasting.join('')}</ul>${perks.income > 0 ? `<p class="finance-note">Silk's cut tonight: ${moneyShort(perks.income)}</p>` : ''}</section>` : ''}
+    <div class="arc-grid">${cards}</div>
+  `;
 }
 
 // ---- High Scores ----
@@ -1710,14 +1831,7 @@ export function renderHighScoresInline(container: HTMLElement, scores: HighScore
 
 // ---- Help Page ----
 export function renderHelp(container: HTMLElement, handlers?: { onBack?: () => void }): void {
-  let h = '<h2 style="margin-bottom:1rem;">How to Play</h2>';
-  for (const section of HELP_SECTIONS) {
-    h += `
-      <div class="help-section">
-        <h3 class="help-title">${section.title}</h3>
-        <p class="help-content">${section.content}</p>
-      </div>`;
-  }
+  let h = `<h2 style="margin-bottom:1rem;">How to Play</h2>${helpSectionsHtml()}`;
   if (handlers?.onBack) {
     h += '<button class="btn" id="btn-back-help" style="display:block;margin:1.5rem auto 0;">Back</button>';
   }
@@ -1877,10 +1991,23 @@ function generateStatsHTML(state: GameState): string {
   `;
 }
 
+/** How-to-play sections, used on the title screen's help page and folded under Stats */
+function helpSectionsHtml(): string {
+  return HELP_SECTIONS.map(section => `
+      <div class="help-section">
+        <h3 class="help-title">${section.title}</h3>
+        <p class="help-content">${section.content}</p>
+      </div>`).join('');
+}
+
 export function renderStats(container: HTMLElement, state: GameState): void {
   container.innerHTML = `
     <h2 style="margin-bottom:var(--space-md);">Empire Stats</h2>
     ${generateStatsHTML(state)}
+    <details class="help-fold" id="help-fold">
+      <summary>${icon('help')} How to Play</summary>
+      ${helpSectionsHtml()}
+    </details>
   `;
 
   mountNetWorthChart(container, state.stats?.netWorthHistory || []);

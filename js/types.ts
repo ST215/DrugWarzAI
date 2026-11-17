@@ -285,6 +285,8 @@ export interface TeammateInstance {
   unpaidDays?: number;
   stolenEarnings?: number;
   huntAvailable?: boolean;
+  /** Story crew who will never run off with your money */
+  loyal?: boolean;
   transitDays?: number;
   transitFrom?: string;
 }
@@ -486,6 +488,25 @@ export interface DirectorState {
   beats: number;
   /** Persistent story flags (reputation, grudges, favors) */
   flags: Record<string, any>;
+  /** Storylines in progress or finished, by arc id */
+  arcs?: Record<string, ArcProgress>;
+  /** Last day a storyline chapter fired (keeps chapters from stacking up) */
+  lastArcDay?: number;
+}
+
+/** Where you are in one storyline */
+export interface ArcProgress {
+  /** Last chapter you played (0 = not started) */
+  chapter: number;
+  status: 'active' | 'done';
+  /** Which ending you got, once it's done */
+  ending?: string;
+  /** Day of the latest chapter */
+  day: number;
+  /** One line per chapter, as you played it */
+  log: { day: number; chapter: number; text: string }[];
+  /** What the story is waiting on, shown in the Story tab */
+  next?: string;
 }
 
 export type Pace = 'chill' | 'street' | 'warzone';
@@ -570,6 +591,8 @@ export interface GameState {
   pendingEvents?: GameEvent[];
   /** How many feed entries you've seen */
   feedSeen?: number;
+  /** How many storyline journal lines you've seen (drives the dot on the Story tab) */
+  storySeen?: number;
 
   // Manufacturing / Cooking (added by cook lab feature — optional until fully implemented)
   cookJobs?: CookJob[];
@@ -630,6 +653,10 @@ export interface GameEvent {
   storyData?: Record<string, any>;
   /** Choice index used by "skip" (the cautious option) */
   defaultChoice?: number;
+  /** Illustration drawn at the top of the card (see scenes.ts) */
+  scene?: string;
+  /** Storyline this card belongs to */
+  arc?: { id: string; title: string; who: string; chapter: number; of: number; color: string };
 }
 
 /** What a decision did — shown on the outcome card and logged to the feed */

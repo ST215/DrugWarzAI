@@ -1,3 +1,4 @@
+import { startGame } from './helpers';
 import { test, expect, type Page } from '@playwright/test';
 
 const getState = (page: Page) => page.evaluate(() => (window as any).__DRUGWARZ_DEBUG__?.getState());
@@ -20,8 +21,7 @@ test.describe('Market Trading', () => {
     await page.goto('/game/');
     await page.evaluate(() => localStorage.clear());
     await page.goto('/game/');
-    await page.click('#btn-new-game');
-    await page.click('#mode-classic');
+    await startGame(page);
     await expect(page.locator('#game-content tbody tr').first()).toBeVisible();
   });
 

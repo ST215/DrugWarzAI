@@ -9,106 +9,12 @@
 // growing much slower than your wealth (net worth^0.65): a scene bites hard on
 // day 3 and still matters on day 300, without cautious choices eating a fortune.
 
-import type { GameState, GameEvent, FeedKind, FeedTone, StoryTone, Location, NpcDealer, TeammateInstance, EncounterType, Weapon } from './types.ts';
+import type { GameState } from './types.ts';
+import type { Storylet } from './story-kit.ts';
+import { good, bad, meh, heldQty, activeCrew } from './story-kit.ts';
+import { ARC_STORYLETS } from './arcs.ts';
 
-export interface Foe {
-  name: string;
-  emoji: string;
-  hp: number;
-  damage: number;
-  accuracy: number;
-  flee?: number;
-  /** Share of cash a bribe costs (0 = can't be bribed) */
-  bribe?: number;
-  loot?: [number, number];
-  description?: string;
-  /** Scale toughness with your wealth tier (default true) */
-  scale?: boolean;
-}
-
-export interface StoryKit {
-  nw: number;
-  city: Location;
-  security: number;
-  money: (n: number) => string;
-  rand: (min: number, max: number) => number;
-  chance: (p: number) => boolean;
-  pick: <T>(arr: readonly T[]) => T;
-  stake: (base: number) => number;
-  cashPct: (p: number, min?: number) => number;
-  gain: (n: number) => void;
-  pay: (n: number) => boolean;
-  lose: (n: number) => number;
-  bank: (n: number) => void;
-  heat: (n: number) => void;
-  hurt: (n: number, cause: string) => void;
-  heal: (n: number) => void;
-  give: (drugId: string, qty: number, purity?: number) => number;
-  take: (pct: number) => number;
-  sell: (drugId: string, qty: number, mult: number) => number;
-  held: () => string[];
-  drugName: (id: string) => string;
-  price: (id: string) => number;
-  allies: () => NpcDealer[];
-  enemies: () => NpcDealer[];
-  trust: (dealerId: string, n: number) => void;
-  setDealer: (dealerId: string, status: 'neutral' | 'allied' | 'hostile') => void;
-  crew: () => TeammateInstance[];
-  dropCrew: (id: string, status: 'busted' | 'fled') => void;
-  fight: (foe: Foe, opener: string) => void;
-  encounter: (id: string) => EncounterType | undefined;
-  fightEncounter: (enc: EncounterType, opener: string) => void;
-  later: (id: string, inDays: number, data?: Record<string, any>) => void;
-  flag: (key: string, value?: any) => any;
-  territories: () => string[];
-  loseTurf: (locationId: string) => string;
-  cityName: (locationId: string) => string;
-  tip: () => string | null;
-  setSecurity: (level: number) => void;
-  nextWeapon: () => Weapon | null;
-  giveWeapon: (w: Weapon) => void;
-  /** Events this choice spawned (fights, follow-ups shown right away) */
-  spawned: GameEvent[];
-}
-
-export type StoryResult = string | { text: string; tone?: FeedTone };
-
-export interface StoryChoice {
-  label: string;
-  hint?: string;
-  tone?: StoryTone;
-  disabled?: boolean;
-  run: (s: GameState, k: StoryKit) => StoryResult;
-}
-
-type Data = Record<string, any>;
-
-export interface Storylet {
-  id: string;
-  kind: FeedKind;
-  icon: string;
-  title: string | ((s: GameState, k: StoryKit, d: Data) => string);
-  weight?: number | ((s: GameState, k: StoryKit) => number);
-  /** Days before it can fire again (default 8) */
-  cooldown?: number;
-  once?: boolean;
-  /** Only fires when an earlier choice scheduled it */
-  followUp?: boolean;
-  when?: (s: GameState, k: StoryKit) => boolean;
-  /** Numbers dealt when it fires; return null to skip */
-  setup?: (s: GameState, k: StoryKit) => Data | null;
-  text: (s: GameState, k: StoryKit, d: Data) => string;
-  choices: (s: GameState, k: StoryKit, d: Data) => StoryChoice[];
-  /** Index of the cautious choice used when the player skips */
-  safe?: number;
-}
-
-// ---- small helpers ----
-const good = (text: string): StoryResult => ({ text, tone: 'good' });
-const bad = (text: string): StoryResult => ({ text, tone: 'bad' });
-const meh = (text: string): StoryResult => ({ text, tone: 'info' });
-const heldQty = (s: GameState) => Object.values(s.inventory).reduce((a, b) => a + b, 0);
-const activeCrew = (s: GameState) => s.teammates.filter(t => t.status === 'idle' || t.status === 'working');
+export type { Foe, StoryKit, StoryResult, StoryChoice, Storylet } from './story-kit.ts';
 
 // ============================================
 // STREET — any time, any city
@@ -216,7 +122,7 @@ const STREET: Storylet[] = [
         k.heat(8); return bad('The watch belonged to a detective. +8 heat and you eat the cost.');
       } },
       { label: 'Just take it', hint: '+heat', tone: 'bold', run: (s, k) => {
-        k.heat(6); k.flag('bad_karma', (k.flag('bad_karma') || 0) + 1);
+        k.heat(6); k.bump('bad_karma');
         k.gain(Math.round(d.worth * 0.6)); return meh(`You take it. He doesn't fight. +${k.money(Math.round(d.worth * 0.6))}, +6 heat. Not your proudest moment.`);
       } },
       { label: 'Send him on his way', tone: 'safe', run: () => meh('He shuffles off to find another buyer.') },
@@ -229,12 +135,12 @@ const STREET: Storylet[] = [
     text: (s, k) => `Two blocks from your spot in ${k.city.name}, a kid is pinning an old lady against a wall and grabbing at her purse.`,
     choices: (s, k) => [
       { label: 'Step in', hint: 'Fight · the block will remember', tone: 'bold', run: (s, k) => {
-        k.flag('street_rep', (k.flag('street_rep') || 0) + 1);
+        k.bump('street_rep');
         k.heat(-3);
         k.fight({ name: 'Purse Snatcher', emoji: '🔪', hp: 25, damage: 6, accuracy: 0.4, flee: 0.9, loot: [100, 800], scale: false }, 'The kid turns around with a knife.');
         return meh('You grab his collar. He swings around with a blade.');
       } },
-      { label: 'Throw him some cash to leave', hint: 'Small cost', tone: 'safe', run: (s, k) => { const c = Math.min(s.cash, k.stake(300)); k.lose(c); k.flag('street_rep', (k.flag('street_rep') || 0) + 1); return good(`"Get lost." He takes the ${k.money(c)} and runs. She calls you an angel.`); } },
+      { label: 'Throw him some cash to leave', hint: 'Small cost', tone: 'safe', run: (s, k) => { const c = Math.min(s.cash, k.stake(300)); k.lose(c); k.bump('street_rep'); return good(`"Get lost." He takes the ${k.money(c)} and runs. She calls you an angel.`); } },
       { label: 'Not your business', tone: 'safe', run: () => meh('You keep your head down. Nobody saw you. Probably.') },
     ],
     safe: 2,
@@ -759,18 +665,6 @@ const WEALTH: Storylet[] = [
     safe: 1,
   },
   {
-    id: 'agency',
-    kind: 'heat', icon: '🛰️', title: 'The Agency',
-    once: true,
-    when: (s, k) => k.nw >= 100_000_000 && s.heat >= 40,
-    text: () => 'A man with no name and a very good suit says his "agency" could use someone with your logistics. In return, the domestic investigations stop.',
-    choices: () => [
-      { label: 'Shake his hand', hint: 'Heat to zero · they’ll call in a favor', tone: 'bold', run: (s, k) => { s.heat = 0; k.flag('agency', true); return meh('Every case against you goes quiet overnight. You now owe some very serious people.'); } },
-      { label: 'Decline', hint: '+10 heat', tone: 'safe', run: (s, k) => { k.heat(10); return meh('"Pity." The next morning your accounts are audited. +10 heat.'); } },
-    ],
-    safe: 1,
-  },
-  {
     id: 'island',
     kind: 'money', icon: '🏝️', title: 'An Island',
     once: true,
@@ -785,7 +679,327 @@ const WEALTH: Storylet[] = [
   },
 ];
 
-export const STORYLETS: readonly Storylet[] = [...STREET, ...FOLLOW_UPS, ...CREW, ...PLUGS, ...HEAT, ...WEALTH];
+// ============================================
+// REPUTATION — the street keeps score of how you treated people
+// ============================================
+const REPUTATION: Storylet[] = [
+  {
+    id: 'block_remembers',
+    kind: 'street', icon: '🏘️', title: 'The Block Remembers',
+    once: true,
+    weight: 2,
+    when: (s, k) => (k.flag('street_rep') || 0) >= 3 && s.heat >= 20,
+    setup: (s, k) => ({ thanks: k.stake(1500) }),
+    text: () => `A sweep comes through at dusk — vans at both ends of the street. Before you can move, a door opens. Miss Odessa from 3B, who has never said a word to you: "In. Now." Six apartments pass you along like a bucket brigade.`,
+    choices: (s, k, d) => [
+      { label: 'Go where they point', hint: '-20 heat', tone: 'safe', run: (s, k) => { k.heat(-20); return good("Through a kitchen, a fire escape, a daycare. You come out three blocks away with a plate of somebody's cornbread. -20 heat."); } },
+      { label: `Leave something at every door (${k.money(d.thanks)})`, hint: '-20 heat · they will do it again', tone: 'neutral', disabled: s.cash < d.thanks, run: (s, k) => { k.lose(d.thanks); k.heat(-20); k.bump('street_rep'); return good('An envelope under each mat on the way back. Nobody mentions it. The block gets very bad at answering police questions. -20 heat.'); } },
+    ],
+    safe: 0,
+  },
+  {
+    id: 'what_goes_around',
+    kind: 'combat', icon: '🏏', title: 'What Goes Around',
+    once: true,
+    weight: 2,
+    when: (s, k) => (k.flag('bad_karma') || 0) >= 2,
+    setup: (s, k) => ({ debt: k.stake(4000) }),
+    text: () => `Somebody you stepped on has a brother. The brother has a bat, three friends, and a very specific description of you. They're waiting by your car.`,
+    choices: (s, k, d) => [
+      { label: `Make it right (${k.money(d.debt)})`, tone: 'safe', disabled: s.cash < d.debt, run: (s, k) => { k.lose(d.debt); k.flag('bad_karma', 0); return meh(`${k.money(d.debt)}, and an apology you mostly mean. The brother counts it, nods, and takes one swing at your side mirror on principle.`); } },
+      { label: 'Fight', tone: 'bold', run: (s, k) => { k.fight({ name: 'The Brother', emoji: '🏏', hp: 65, damage: 15, accuracy: 0.55, flee: 0.5, loot: [200, 1500] }, 'He taps the bat on the pavement twice.'); return meh('You put your keys back in your pocket.'); } },
+      { label: 'Go out the back and stay gone a while', hint: '+6 heat', tone: 'risky', run: (s, k) => { k.heat(6); return meh('They do things to your car that an insurance adjuster will later describe as "thorough." +6 heat.'); } },
+    ],
+    safe: 2,
+  },
+  {
+    id: 'fake_cop',
+    kind: 'street', icon: '🥸', title: 'Wrong Shoes',
+    setup: (s, k) => ({ fine: Math.min(Math.round(s.cash * 0.12), k.stake(2500)), loot: k.stake(1800) }),
+    text: (s, k, d) => `A plainclothes cop badges you outside a bodega and says he can make this go away for ${k.money(d.fine)}. The badge looks right. The sneakers don't.`,
+    choices: (s, k, d) => [
+      { label: 'Ask for his precinct and badge number', hint: '70% he is a fake', tone: 'risky', run: (s, k) => {
+        if (k.chance(0.7)) { k.gain(d.loot); return good(`He bolts. He drops his "evidence bag" on the way: ${k.money(d.loot)} he took off the last three people.`); }
+        k.heat(10); const c = k.lose(d.fine); return bad(`He recites both, from memory, slowly. Real cop, bad shoes. ${k.money(c)} and a note in his book. +10 heat.`);
+      } },
+      { label: `Pay him (${k.money(d.fine)})`, tone: 'safe', run: (s, k) => { const c = k.lose(d.fine); return meh(`${k.money(c)} gone. You watch him walk to a car with a child seat in the back and no police radio.`); } },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'plug_wedding',
+    kind: 'plug', icon: '💒', title: 'Save The Date',
+    cooldown: 20,
+    when: (s, k) => k.allies().length >= 1,
+    setup: (s, k) => { const p = k.pick(k.allies()); return { id: p.id, name: p.name, big: k.stake(6000), small: k.stake(800) }; },
+    text: (s, k, d) => `${d.name}'s daughter is getting married. You're invited — which is an honor — and expected to bring a gift, which is an audition.`,
+    choices: (s, k, d) => [
+      { label: `An envelope that makes people look twice (${k.money(d.big)})`, hint: '+18 trust', tone: 'neutral', disabled: s.cash < d.big, run: (s, k) => { k.lose(d.big); k.trust(d.id, 18); return good(`${d.name} opens it at the table, which you're not supposed to do, and seats you next to the grandmother, which is the best seat. +18 trust.`); } },
+      { label: `Something tasteful (${k.money(d.small)})`, hint: '+5 trust', tone: 'safe', run: (s, k) => { k.lose(d.small); k.trust(d.id, 5); return meh('A crystal bowl. It joins eleven other crystal bowls. +5 trust.'); } },
+      { label: 'Send regrets', hint: '-8 trust', tone: 'risky', run: (s, k) => { k.trust(d.id, -8); return meh(`${d.name} notices the empty chair. Everyone notices the empty chair. -8 trust.`); } },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'podcast',
+    kind: 'news', icon: '🎧', title: 'Anonymous Source',
+    cooldown: 25,
+    when: (s, k) => k.nw >= 300_000,
+    setup: (s, k) => ({ fee: k.stake(5000) }),
+    text: (s, k, d) => `A true-crime podcast wants you on as an anonymous source. Voice changer, no names, ${k.money(d.fee)} in cash. The host has four million subscribers and a mattress sponsor.`,
+    choices: (s, k, d) => [
+      { label: `Do the interview (+${k.money(d.fee)})`, hint: '65% clean · 35% somebody recognizes the stories', tone: 'risky', run: (s, k) => {
+        k.gain(d.fee);
+        if (k.chance(0.35)) { k.heat(18); return bad(`+${k.money(d.fee)}. The voice changer works. Your habit of saying "allegedly" before everything does not. A detective plays the episode twice. +18 heat.`); }
+        return good(`+${k.money(d.fee)}. Episode 212, "The Ghost." Top of the charts for a week. Your mother listens to it and says the guy sounds like a jerk.`);
+      } },
+      { label: 'Decline', tone: 'safe', run: () => meh('They interview somebody who claims to be you. He gets several details right, which is worrying.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'old_friend',
+    kind: 'street', icon: '🧑‍🍳', title: 'Remember Me?',
+    cooldown: 30,
+    when: (s) => s.cash >= 3000,
+    setup: (s, k) => ({ loan: k.stake(2500) }),
+    text: (s, k, d) => `Marcus, from high school. He's opening a food truck and the bank laughed at him. He needs ${k.money(d.loan)}, and he says "invest," not "lend," which you respect.`,
+    choices: (s, k, d) => [
+      { label: `Invest (${k.money(d.loan)})`, hint: 'You find out in a couple of weeks', tone: 'risky', disabled: s.cash < d.loan, run: (s, k) => { k.lose(d.loan); k.later('old_friend_back', k.rand(8, 14), { loan: d.loan }); return meh('He shakes your hand for too long. The truck is going to be called "Wrap Sheet."'); } },
+      { label: 'Wish him luck', tone: 'safe', run: () => meh('"No worries, man." There are worries. You can see them.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'church_roof',
+    kind: 'street', icon: '⛪', title: 'The Roof Fund',
+    cooldown: 25,
+    setup: (s, k) => ({ gift: k.stake(1200) }),
+    text: (s, k, d) => `Pastor Greene catches you outside the barbershop. The roof of Mount Olive has been leaking onto the choir since March. He doesn't ask where your money comes from. He does ask for ${k.money(d.gift)} of it.`,
+    choices: (s, k, d) => [
+      { label: `Fix the roof (${k.money(d.gift)})`, hint: '-6 heat · the block notices', tone: 'neutral', disabled: s.cash < d.gift, run: (s, k) => { k.lose(d.gift); k.heat(-6); k.bump('street_rep'); return good('Your name goes on a brass plaque by the door. Under "Friends of Mount Olive." Next to a city councilman and a funeral home. -6 heat.'); } },
+      { label: 'Put a twenty in the plate', tone: 'safe', run: (s, k) => { k.lose(20); return meh('"Every little bit," says Pastor Greene, in a voice that means the opposite.'); } },
+    ],
+    safe: 1,
+  },
+];
+
+const MORE_FOLLOW_UPS: Storylet[] = [
+  {
+    // The first card of every run (app.ts fires it on day 1; the director never picks it)
+    id: 'prologue',
+    kind: 'street', icon: '🌃', title: 'Day One', scene: 'alley',
+    followUp: true,
+    text: (s, k) => `${k.city.name}, 4 AM. You have ${k.money(s.cash)}, a switchblade, and a debt to Vinnie the Shark that grows ten percent every night. He gave you until day ${s.loan?.dueDay ?? 11}. Everybody starts somewhere. Where do you start?`,
+    choices: () => [
+      { label: 'The bus station', hint: 'Start with a little product', tone: 'neutral', run: (s, k) => { const got = k.give('weed', 8, 60); return good(`A guy getting off the 4:15 from Macon sells you his whole bag before he loses his nerve. ${got} Weed, and your first customers are already walking past.`); } },
+      { label: "Your cousin's couch — and his car", hint: '+15 carrying space', tone: 'neutral', run: (s) => { s.inventorySize += 15; return good('Your cousin Dre says the trunk is yours as long as you fill the tank. +15 space. He does not ask what it is for.'); } },
+      { label: 'Stay invisible', hint: '+$500 · nobody knows your face', tone: 'safe', run: (s, k) => { k.gain(500); return good('You pawn the TV and keep your hood up. +$500, and not one person on this block could pick you out of a lineup.'); } },
+    ],
+    safe: 2,
+  },
+  {
+    id: 'old_friend_back',
+    kind: 'money', icon: '🌯', title: 'Wrap Sheet',
+    followUp: true,
+    text: (s, k, d) => `A text from Marcus about the ${k.money(d.loan || 0)} you put into his food truck.`,
+    choices: (s, k, d) => [
+      { label: 'Read it', tone: 'safe', run: (s, k) => {
+        const loan = d.loan || k.stake(2500);
+        if (k.chance(0.6)) { k.gain(loan * 3); return good(`A line around the block and a write-up in the paper. Marcus sends your cut: ${k.money(loan * 3)}, with a coupon for a free burrito.`); }
+        return bad('"Health inspector. Long story. I\'m so sorry." The truck is for sale on the internet. Somebody has already spray-painted over the name.');
+      } },
+    ],
+    safe: 0,
+  },
+];
+
+// ============================================
+// CITIES — things that only happen in one place
+// ============================================
+const PARTY_DRUGS = ['weed', 'ecstasy', 'cocaine', 'shrooms', 'acid', 'ketamine'];
+const partyStock = (s: GameState) => PARTY_DRUGS.filter(id => (s.inventory[id] || 0) >= 3);
+
+const CITIES: Storylet[] = [
+  {
+    id: 'miami_storm',
+    kind: 'market', icon: '🌀', title: 'Category Four', scene: 'docks',
+    cooldown: 25,
+    when: (s) => s.location.id === 'miami',
+    setup: (s, k) => ({ run: k.stake(9000) }),
+    text: () => `Evacuation orders. Plywood on every window on Ocean Drive. A cigarette-boat captain finds you at the marina: the Coast Guard is too busy with the storm to watch the water tonight.`,
+    choices: (s, k, d) => [
+      { label: 'Run a load through the storm', hint: '60% big payday · 40% the sea wins', tone: 'bold', run: (s, k) => {
+        if (k.chance(0.6)) { k.gain(d.run); return good(`Twelve-foot swells and not one patrol boat. You are seasick for two days and ${k.money(d.run)} richer.`); }
+        const lost = k.take(0.4); k.hurt(15, 'Drowned running a load through a hurricane.'); return bad(`The boat flips a mile out. You swim. ${lost} units feed the fish. -15 HP.`);
+      } },
+      { label: 'Stay and sell to everyone who stayed', hint: 'Sells half your stash at 1.5×', tone: 'neutral', disabled: k.held().length === 0, run: (s, k) => {
+        let total = 0; for (const id of k.held()) total += k.sell(id, Math.ceil((s.inventory[id] || 0) / 2), 1.5);
+        return total > 0 ? good(`Hurricane parties on every balcony. +${k.money(total)}.`) : meh('Nothing to sell. You watch the palm trees bend.');
+      } },
+      { label: 'Evacuate like a sensible person', tone: 'safe', run: () => meh('Fourteen hours on I-95 behind a truck full of patio furniture.') },
+    ],
+    safe: 2,
+  },
+  {
+    id: 'nyc_blackout',
+    kind: 'market', icon: '🕯️', title: 'Blackout', scene: 'rooftop',
+    cooldown: 25,
+    when: (s) => s.location.id === 'nyc',
+    setup: (s, k) => ({ ice: k.stake(800) }),
+    text: () => `The grid goes down at 9 PM. No cameras, no streetlights, no subway. Eight million people in the dark, and from your roof the whole island looks like it's holding its breath.`,
+    choices: (s, k, d) => [
+      { label: 'Move product while the cameras are dead', hint: 'Sells half your stash at 1.4× · -5 heat', tone: 'neutral', disabled: k.held().length === 0, run: (s, k) => {
+        let total = 0; for (const id of k.held()) total += k.sell(id, Math.ceil((s.inventory[id] || 0) / 2), 1.4);
+        k.heat(-5); return good(`Candlelight and cash only. +${k.money(total)}, and not one frame of footage. -5 heat.`);
+      } },
+      { label: `Hand out ice and flashlights on your block (${k.money(d.ice)})`, hint: 'The block notices', tone: 'safe', run: (s, k) => { k.lose(d.ice); k.bump('street_rep', 2); return good('By midnight there is a grill going in the street and somebody has a trumpet. People will remember who showed up.'); } },
+      { label: 'Guard the stash and wait', tone: 'safe', run: () => meh('You sit on the fire escape with a bat and watch the stars come out over Manhattan for the first time in your life.') },
+    ],
+    safe: 2,
+  },
+  {
+    id: 'la_afterparty',
+    kind: 'street', icon: '🎬', title: 'After-Party', scene: 'yacht',
+    cooldown: 20,
+    when: (s) => s.location.id === 'la' && partyStock(s).length > 0,
+    setup: (s, k) => { const drug = k.pick(partyStock(s)); return { drug, qty: Math.min(s.inventory[drug], k.rand(20, 50)) }; },
+    text: (s, k, d) => `A producer wants you at a premiere after-party in the Hills. Infinity pool, a DJ who is somebody's son, and a guest list that will pay 2.2× for ${k.drugName(d.drug)} without asking what it is.`,
+    choices: (s, k, d) => [
+      { label: `Work the party (${d.qty} at 2.2×)`, hint: '20% you end up in a paparazzi shot', tone: 'risky', run: (s, k) => {
+        const got = k.sell(d.drug, d.qty, 2.2);
+        if (k.chance(0.2)) { k.heat(15); return meh(`+${k.money(got)}. You are also in the background of a photo captioned "STAR'S WILD NIGHT." +15 heat.`); }
+        return good(`+${k.money(got)}. Someone pitches you a limited series about your life. You say you'll think about it.`);
+      } },
+      { label: 'Skip it', tone: 'safe', run: () => meh('You hear later that someone drove a golf cart into the pool.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'tijuana_tunnel',
+    kind: 'market', icon: '🚇', title: 'Under The Taquería', scene: 'desert',
+    cooldown: 20,
+    when: (s) => s.location.id === 'tijuana' && heldQty(s) >= 10,
+    setup: (s, k) => ({ toll: k.stake(2500) }),
+    text: (s, k, d) => `Behind the walk-in freezer of a taquería there's a hole in the floor. Eight hundred meters of tunnel: rails, lights, ventilation. One trip north for ${k.money(d.toll)}, and everything in your bag sells at San Diego prices.`,
+    choices: (s, k, d) => [
+      { label: `Send everything through (${k.money(d.toll)})`, hint: '75% sells at 1.7× · 25% the far end is waiting', tone: 'risky', disabled: s.cash < d.toll, run: (s, k) => {
+        k.lose(d.toll);
+        if (k.chance(0.25)) { const lost = k.take(1); k.heat(15); return bad(`Border Patrol is sitting on the exit with folding chairs and coffee. ${lost} units, gone. +15 heat.`); }
+        let total = 0; for (const id of k.held()) total += k.sell(id, s.inventory[id] || 0, 1.7);
+        return good(`The cart comes back empty with an envelope taped to it: ${k.money(total)}.`);
+      } },
+      { label: 'Just have the tacos', tone: 'safe', run: () => meh('The al pastor is, honestly, worth the trip on its own.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'bangkok_market',
+    kind: 'market', icon: '🏮', title: 'Stall 44', scene: 'market',
+    cooldown: 20,
+    when: (s) => s.location.id === 'bangkok' && s.cash >= 2000,
+    setup: (s, k) => { const unit = Math.max(1, Math.round(k.price('meth') * 0.4)); const qty = Math.max(5, Math.min(60, Math.floor(Math.min(k.stake(5000), s.cash) / unit))); return { qty, cost: unit * qty }; },
+    text: (s, k, d) => `The night market: grilled squid, counterfeit handbags, a thousand paper lanterns. Stall 44 sells phone cases in front and little orange pills in back — ${d.qty} for ${k.money(d.cost)}, less than half what they go for anywhere else.`,
+    choices: (s, k, d) => [
+      { label: `Buy the lot (${k.money(d.cost)})`, hint: '75% good pills · 25% the stall is a sting', tone: 'risky', disabled: s.cash < d.cost, run: (s, k) => {
+        k.lose(d.cost);
+        if (k.chance(0.25)) { k.heat(16); return bad('The phone-case lady has a badge. So does the squid guy. You lose the money and leave through a noodle stand. +16 heat.'); }
+        const got = k.give('meth', d.qty, 80); return got > 0 ? good(`${got} pills at 80%, wrapped in a counterfeit handbag. She throws in the handbag.`) : meh('No room to carry them. You buy a phone case.');
+      } },
+      { label: 'Eat squid, buy nothing', tone: 'safe', run: () => meh('Forty baht. Best thing you have eaten all year.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'lagos_container',
+    kind: 'market', icon: '🚢', title: 'Container 4471', scene: 'docks',
+    cooldown: 20,
+    when: (s) => s.location.id === 'lagos' && s.cash >= 3000,
+    setup: (s, k) => ({ fee: k.stake(4000), sneakers: k.stake(1500) }),
+    text: (s, k, d) => `A customs officer's cousin says container 4471 was "misdelivered." For ${k.money(d.fee)} the manifest can say whatever you like, and what's inside is yours. He has not looked inside. Nobody has.`,
+    choices: (s, k, d) => [
+      { label: `Buy it blind (${k.money(d.fee)})`, hint: '65% product · 35% not product', tone: 'risky', disabled: s.cash < d.fee, run: (s, k) => {
+        k.lose(d.fee);
+        if (k.chance(0.35)) { k.gain(d.sneakers); return meh(`Nine thousand left-foot sneakers. A man at the market gives you ${k.money(d.sneakers)} for them and doesn't explain why.`); }
+        const drug = k.pick(['cocaine', 'heroin', 'oxy']);
+        const got = k.give(drug, k.rand(15, 35), 80);
+        return got > 0 ? good(`Behind a wall of rice sacks: ${got} ${k.drugName(drug)}, factory-sealed.`) : meh('Product, and no room to carry any of it. The cousin keeps your fee and the container.');
+      } },
+      { label: 'Walk away', tone: 'safe', run: () => meh('Somebody else buys 4471. You never hear what was in it, and it bothers you for weeks.') },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'poppy_harvest',
+    kind: 'market', icon: '🌺', title: 'The Well', scene: 'desert',
+    cooldown: 25,
+    when: (s) => (s.location.id === 'kabul' || s.location.id === 'kandahar') && s.cash >= 2000,
+    setup: (s, k) => ({ well: k.stake(4000) }),
+    text: (s, k, d) => `A village elder offers you this season's whole crop at the farm gate. He doesn't want money — the last buyer paid in money and it's worth nothing here. He wants a well. A real one, with a pump. About ${k.money(d.well)}.`,
+    choices: (s, k, d) => [
+      { label: `Dig the well (${k.money(d.well)})`, hint: 'The crop is yours', tone: 'neutral', disabled: s.cash < d.well, run: (s, k) => {
+        k.lose(d.well); const got = k.give('heroin', k.rand(25, 45), 88);
+        return got > 0 ? good(`The pump runs on the third day. The whole village comes out to watch the water. ${got} Heroin at 88%, and a standing invitation to weddings.`) : meh('The well goes in. You have no room for the crop. The elder holds it for you until it spoils.');
+      } },
+      { label: 'Offer cash instead', hint: '50% he is insulted', tone: 'risky', run: (s, k) => {
+        if (k.chance(0.5)) return meh('He spits a date pit into the dust and walks back to his fields.');
+        const cost = k.lose(Math.round(d.well * 0.7)); const got = k.give('heroin', k.rand(12, 22), 80);
+        return good(`He takes ${k.money(cost)}, joylessly. ${got} Heroin. No wedding invitations.`);
+      } },
+      { label: 'Decline politely', tone: 'safe', run: () => meh('Tea, three cups, and an hour of talk about rain.') },
+    ],
+    safe: 2,
+  },
+  {
+    id: 'amsterdam_houseboat',
+    kind: 'street', icon: '🛶', title: 'The Houseboat', scene: 'canal',
+    cooldown: 20,
+    when: (s) => s.location.id === 'amsterdam',
+    setup: (s, k) => ({ rent: k.stake(1500) }),
+    text: (s, k, d) => `A houseboat on the Prinsengracht with a hand-painted sign: MUSEUM OF SMELLS. The owner, a retired customs dog handler, rents the hold to people who need to be forgotten for a week. ${k.money(d.rent)}.`,
+    choices: (s, k, d) => [
+      { label: `Lie low on the boat (${k.money(d.rent)})`, hint: '-18 heat · +15 HP', tone: 'safe', disabled: s.cash < d.rent, run: (s, k) => { k.lose(d.rent); k.heat(-18); k.heal(15); return good('A week of herring, rain on the deck, and a very old German shepherd who sniffs you once and decides not to mention it. -18 heat, +15 HP.'); } },
+      { label: 'Ask what the dog can still do', hint: 'A tip on where the money is', tone: 'neutral', run: (s, k) => { const t = k.tip(); return t ? good(`The handler still hears things from the port. ${t}`) : meh('The dog is asleep. The handler has nothing this week.'); } },
+    ],
+    safe: 1,
+  },
+  {
+    id: 'patron_birthday',
+    kind: 'plug', icon: '🎂', title: "The Patrón's Birthday", scene: 'bar',
+    cooldown: 25,
+    when: (s) => s.location.id === 'medellin' || s.location.id === 'bogota',
+    setup: (s, k) => ({ horse: k.stake(9000), bottle: k.stake(700), deal: k.stake(14000) }),
+    text: () => `You are invited to a birthday at a hacienda in the hills. There is a hippo in the pond. Everyone has brought a gift, and the gifts are being ranked, out loud, by the host.`,
+    choices: (s, k, d) => [
+      { label: `Give him a racehorse (${k.money(d.horse)})`, hint: 'He remembers generous people', tone: 'bold', disabled: s.cash < d.horse, run: (s, k) => { k.lose(d.horse); k.gain(d.deal); k.heat(-5); return good(`He names the horse after you. By the end of the night he has thrown you a contract worth ${k.money(d.deal)} and told a colonel to leave you alone. -5 heat.`); } },
+      { label: `Bring a good bottle (${k.money(d.bottle)})`, tone: 'safe', run: (s, k) => { k.lose(d.bottle); return meh('It is ranked ninth of forty. Respectable. You are seated near the hippo.'); } },
+      { label: 'Come empty-handed', hint: '50% he finds it funny', tone: 'risky', run: (s, k) => {
+        if (k.chance(0.5)) { k.gain(d.bottle * 3); return good(`"Finally, an honest man!" He stuffs ${k.money(d.bottle * 3)} in your shirt pocket for the nerve.`); }
+        k.hurt(12, 'Offended the wrong man at a birthday party.'); return bad('You are escorted to the gate by the elbows and thrown, with some care, into a hedge. -12 HP.');
+      } },
+    ],
+    safe: 1,
+  },
+];
+
+/** Art direction: which illustration each older scene gets (newer ones carry their own `scene`) */
+const SCENES: Record<string, string> = {
+  too_good: 'alley', mystery_package: 'home', abandoned_car: 'car', street_race: 'car', back_room_poker: 'bar', junkie_fence: 'alley',
+  mugging: 'alley', frat_order: 'corner', rapper_retainer: 'bar', stepped_on: 'lab', informant: 'phone', dirty_cop: 'cops',
+  rival_truce: 'corner', night_robbery: 'home', undercover_buyer: 'corner', snitch_offer: 'diner', judge_bribe: 'office',
+  witness_protection: 'office', back_alley_doc: 'hospital', gun_runner: 'car', stray_dog: 'alley',
+  rival_payback: 'alley', crew_snitch: 'office', journalist_story: 'office', favor_payout: 'car',
+  crew_skim: 'corner', crew_arrested: 'phone', crew_raise: 'bar',
+  plug_exclusive: 'bar', plug_favor: 'docks', plug_message: 'car', territory_tax: 'cops',
+  detective_tail: 'car', journalist: 'diner', wiretap: 'phone',
+  councilman: 'office', art_launder: 'office', crypto_bro: 'bar', yacht_party: 'yacht', hit_contract: 'rooftop', pmc_offer: 'hangar',
+  documentary: 'office', island: 'island',
+  block_remembers: 'corner', what_goes_around: 'car', fake_cop: 'corner', plug_wedding: 'bar', podcast: 'phone', old_friend: 'truck',
+  church_roof: 'corner', old_friend_back: 'truck',
+};
+
+export const STORYLETS: readonly Storylet[] = [...STREET, ...REPUTATION, ...FOLLOW_UPS, ...MORE_FOLLOW_UPS, ...CREW, ...PLUGS, ...HEAT, ...WEALTH, ...CITIES, ...ARC_STORYLETS]
+  .map(st => (st.scene || !SCENES[st.id] ? st : { ...st, scene: SCENES[st.id] }));
 
 export function getStorylet(id: string): Storylet | undefined {
   return STORYLETS.find(s => s.id === id);

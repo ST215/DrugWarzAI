@@ -1,3 +1,4 @@
+import { startGame } from './helpers';
 import { test, expect } from '@playwright/test';
 
 // Nav tab labels as they appear in the UI
@@ -9,15 +10,14 @@ const TABS = [
   { label: 'Crew' },
   { label: 'Shop' },
   { label: 'Bank' },
+  { label: 'Story' },
   { label: 'Stats' },
-  { label: 'Help' },
 ];
 
 test.describe('Navigation', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/game/');
-    await page.click('#btn-new-game');
-    await page.click('#mode-classic');
+    await startGame(page);
     await expect(page.locator('#game-content')).toBeVisible();
   });
 

@@ -43,7 +43,7 @@ describe('storylets', () => {
     expect(new Set(ids).size).toBe(ids.length);
     const s = busyState();
     for (const st of STORYLETS) {
-      const ev = fireStorylet(structuredClone(s), st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 });
+      const ev = fireStorylet(structuredClone(s), st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 }, !!st.arc);
       if (!ev) continue;
       expect(ev.choices!.length).toBeGreaterThan(0);
       expect(ev.defaultChoice!).toBeLessThan(ev.choices!.length);
@@ -55,7 +55,7 @@ describe('storylets', () => {
     let fired = 0;
     for (const st of STORYLETS) {
       const s = structuredClone(base);
-      const ev = fireStorylet(s, st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 });
+      const ev = fireStorylet(s, st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 }, !!st.arc);
       if (!ev) continue;
       fired++;
       expect(ev.title.length).toBeGreaterThan(0);
@@ -75,7 +75,7 @@ describe('storylets', () => {
     const base = createGameState('classic');
     for (const st of STORYLETS) {
       const s = structuredClone(base);
-      const ev = fireStorylet(s, st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 });
+      const ev = fireStorylet(s, st.id, { name: 'Rico', city: 'Atlanta', dealerId: NPC_DEALERS[0].id, amount: 1000 }, !!st.arc);
       if (!ev) continue;
       ev.choices!.forEach((_, i) => {
         const copy = structuredClone(s);
@@ -127,10 +127,10 @@ describe('storylets', () => {
 
   it('skip takes the cautious option and never a disabled one', () => {
     const s = busyState({ cash: 0 });
-    const ev = fireStorylet(s, 'too_good')!;
+    const ev = fireStorylet(s, 'junkie_fence')!;
     expect(ev.choices![0].disabled).toBe(true);
     const out = skipEvent(s, ev)!;
-    expect(out.message).toMatch(/walking/i);
+    expect(out.message).toMatch(/shuffles off/i);
   });
 });
 

@@ -1,3 +1,4 @@
+import { startGame } from './helpers';
 import { test, expect } from '@playwright/test';
 
 test.describe('Game Flow', () => {
@@ -20,8 +21,7 @@ test.describe('Game Flow', () => {
 
   test('save and continue preserves game state', async ({ page }) => {
     await page.goto('/game/');
-    await page.click('#btn-new-game');
-    await page.click('#mode-classic');
+    await startGame(page);
 
     // Wait for the game to be loaded
     await expect(page.locator('#game-content')).toBeVisible();
@@ -49,8 +49,7 @@ test.describe('Game Flow', () => {
 
   test('debug hook can modify game state', async ({ page }) => {
     await page.goto('/game/');
-    await page.click('#btn-new-game');
-    await page.click('#mode-classic');
+    await startGame(page);
 
     await expect(page.locator('#game-content')).toBeVisible();
 

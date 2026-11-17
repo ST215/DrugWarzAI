@@ -22,15 +22,18 @@ import {
   renderInventory, renderTravel, renderShop, renderTeammates, renderDealers, renderFinance,
   renderCombat, renderAssignTeammateOverlay, renderEvent, renderGameOver,
   renderHighScores, renderHighScoresInline, renderHelp, renderTechStack, renderStats,
-  renderTradeSheet, moneyShort, renderOutcome, renderDigest, renderFeed, unreadCount,
+  renderTradeSheet, moneyShort, renderOutcome, renderDigest, renderFeed, unreadCount, renderStory,
 } from './ui.ts';
+import { getArc } from './arcs.ts';
+import { mountTitle, hydrateScenes } from './scenes.ts';
+import { cashBurst, confetti, shotFx } from './fx.ts';
 import type { FeedFilter, EventViewOptions } from './ui.ts';
 import { initI18n } from './i18n.ts';
 
 import {
   animateScreenIn, animateScreenOut, staggerIn, flashElement, shake, pulse,
   animateEventIn, animateEventOut, showToast, playBuy, playSell, playTravel, playAlert, playCook,
-  ParticleBackground, tickerFlash, animateTravelModal, animateCounter,
+  tickerFlash, animateTravelModal, animateCounter,
   swapCard, swipeToDismiss, floatText, hitFighter, slideBar, combatStinger, openSheet, closeSheet, buzz,
   animateTitle, playNotify, playHit, playTap, playWin, playLose,
 } from './animations.ts';
@@ -76,9 +79,13 @@ let currentScreen: string | null = null;
 /** Last tab+day we animated, so trades don't replay the entrance animation */
 let lastAnimated = '';
 
-// ---- Particles ----
-const particleBg = new ParticleBackground($('#particles-canvas') as HTMLCanvasElement);
-particleBg.init(35);
+// ---- Backdrop: the rain-soaked city behind the menus (off while you play) ----
+const backdrop = $('#backdrop') as HTMLCanvasElement;
+let stopBackdrop: (() => void) | null = null;
+function setBackdrop(on: boolean): void {
+  if (on && !stopBackdrop) stopBackdrop = mountTitle(backdrop);
+  else if (!on && stopBackdrop) { stopBackdrop(); stopBackdrop = null; }
+}
 
 // ---- Tech Stack (footer) ----
 renderTechStack(techContainer);
@@ -92,7 +99,9 @@ async function showScreen(name: string): Promise<void> {
   // The "Built With" footer is for the menus, not the middle of a deal
   techContainer.style.display = (name === 'game') ? 'none' : '';
   document.body.classList.toggle('in-game', name === 'game');
+  document.body.dataset.screen = name;
   currentScreen = name;
+  setBackdrop(name !== 'game');
   document.body.classList.toggle('feed-docked', feedDocked());
   if (name !== 'game' && feedOpen) closeFeed();
   if (feedDocked() && state) { feedUnreadFrom = state.eventsLog.length; refreshFeed(); }
@@ -141,6 +150,9 @@ function goToModeSelect(): void {
       showScreen('game');
       renderGame();
       showToast(toastContainer, `${mode === 'classic' ? 'Classic' : 'Endless'} · ${pace[0].toUpperCase()}${pace.slice(1)}. Good luck.`, 'info');
+      // Every run opens on the same night, with one decision
+      const opening = fireStorylet(state, 'prologue');
+      if (opening) { opening.kicker = `Prologue · ${state.location.name}`; enqueue([opening]); processEventQueue(); }
     },
     onBack: goToTitle,
   });
@@ -186,6 +198,9 @@ function renderGame(): void {
     if (fresh.some(e => e.kind !== 'trade' && e.kind !== 'travel') && !feedOpen) buzz(document.getElementById('hud-feed'));
     lastFeedLen = state.eventsLog.length;
   }
+  // The screen edges react to trouble: sirens when you're hot, a pulse when you're nearly dead
+  document.body.classList.toggle('heat-hot', state.heat >= 80 && !state.gameOver);
+  document.body.classList.toggle('hp-low', state.health > 0 && state.health / state.maxHealth < 0.25 && !state.gameOver);
   renderNav();
   renderTab();
   if (feedOpen || feedDocked()) refreshFeed();
@@ -265,10 +280,16 @@ function renderNav(): void {
     plugs: s.consignments.some(c => c.dueDay - s.day <= 1),
     team: s.teammates.some(t => getFlightRisk(t) >= 0.05 || (t.status === 'fled' && t.huntAvailable)),
     finance: (() => { const d = getLoanDaysLeft(s); const l = getCurrentLender(s); return d != null && (d <= 2 || (!!l && isLenderHostile(s, l.id))); })(),
+    story: storyLines(s) > (s.storySeen ?? 0),
   };
   renderGameNav(gameNav, activeTab, {
     onTabChange: (tab) => { activeTab = tab; renderNav(); renderTab(); window.scrollTo({ top: 0 }); },
   }, badges);
+}
+
+/** Journal lines written so far across every storyline */
+function storyLines(s: GameState): number {
+  return Object.values(s.director?.arcs || {}).reduce((n, a) => n + a.log.length, 0);
 }
 
 function renderTab(): void {
@@ -318,13 +339,16 @@ function renderTab(): void {
     case 'finance':
       renderFinance(gameContent, state, handlers);
       break;
+    case 'story':
+      if (storyLines(state) !== (state.storySeen ?? 0)) { state.storySeen = storyLines(state); renderNav(); }
+      renderStory(gameContent, state);
+      if (animate) staggerIn(gameContent, '.arc-card');
+      break;
     case 'stats':
       renderStats(gameContent, state);
       break;
-    case 'help':
-      renderHelp(gameContent);
-      break;
   }
+  hydrateScenes(gameContent);
 }
 
 // ---- Trade Handlers ----
@@ -357,6 +381,7 @@ function handleSell(drugId: string, qty: number): void {
     logFeed(state, result.message, 'trade', 'good', [`+${shortMoney(state.cash - cashBefore)}`]);
     const cashEl = document.getElementById('hud-cash');
     if (cashEl) pulse(cashEl);
+    cashBurst(cashEl, state.cash - cashBefore);
   } else {
     shake(gameContent);
     showToast(toastContainer, result.message, 'error');
@@ -491,7 +516,7 @@ async function handleTravel(locationId: string): Promise<void> {
   const toCoords = LOCATION_COORDS[locationId];
   const toCity = newLoc?.name || locationId;
 
-  await animateTravelModal(eventOverlay, fromCity, toCity, fromCoords, toCoords);
+  await animateTravelModal(eventOverlay, fromCity, toCity, fromCoords, toCoords, locationId, newLoc?.description || '');
 
   // Execute actual game logic
   const result = travel(state, locationId);
@@ -817,6 +842,7 @@ function showCombat(): void {
   playAlert();
   resetModal();
   renderCombat(eventOverlay, state);
+  hydrateScenes(eventModal);
   animateEventIn(eventOverlay, eventModal);
   bindCombatButtons();
 }
@@ -832,9 +858,12 @@ function playRound(result: CombatActionResult, youBefore: number, foeBefore: num
   slideBar(eventModal.querySelector('.cb-foe .cb-fill'), foeBefore);
   const foe = eventModal.querySelector('#cb-foe') as HTMLElement | null;
   const you = eventModal.querySelector('#cb-you') as HTMLElement | null;
-  if (result.dealt) { floatText(foe, `-${result.dealt}`, 'dmg-out'); hitFighter(foe, result.dealt >= 40); playHit(result.dealt >= 40); }
-  else if (result.log.some(l => /missed with/i.test(l))) floatText(foe, 'miss', 'miss');
-  if (result.taken) { setTimeout(() => { floatText(you, `-${result.taken}`, 'dmg-in'); hitFighter(you, result.taken! >= 25); shake(eventModal, result.taken! >= 25 ? 1.4 : 0.8); playHit(result.taken! >= 25); }, 220); }
+  const gun = !!state?.weapon.ammoCapacity;
+  const youAv = you?.querySelector('.cb-avatar') ?? you, foeAv = foe?.querySelector('.cb-avatar') ?? foe;
+  if (result.dealt) { floatText(foe, `-${result.dealt}`, 'dmg-out'); hitFighter(foe, result.dealt >= 40); playHit(result.dealt >= 40); shotFx(youAv, foeAv, { hit: true, heavy: result.dealt >= 40, gun }); }
+  else if (result.log.some(l => /missed with/i.test(l))) { floatText(foe, 'miss', 'miss'); shotFx(youAv, foeAv, { hit: false, gun }); }
+  if (result.taken) { setTimeout(() => { floatText(you, `-${result.taken}`, 'dmg-in'); hitFighter(you, result.taken! >= 25); shake(eventModal, result.taken! >= 25 ? 1.4 : 0.8); playHit(result.taken! >= 25); shotFx(foeAv, youAv, { hit: true, heavy: result.taken! >= 25, gun: true }); }, 220); }
+  else if (result.log.some(l => / missed\.$/.test(l) && !l.startsWith('You '))) setTimeout(() => shotFx(foeAv, youAv, { hit: false, gun: true }), 220);
 }
 
 function bindCombatButtons(): void {
@@ -850,7 +879,10 @@ function bindCombatButtons(): void {
       // Combat over — the engine already handled loot, stats and any territory takeover
       const resultTitle = { win: 'VICTORY', fled: 'ESCAPED', bribed: 'PAID OFF', surrendered: 'SURRENDERED' }[result.result];
       const resultClass = result.result === 'win' ? 'good' : result.result === 'surrendered' ? 'bad' : 'info';
-      if (result.dealt) floatText(eventModal.querySelector('#cb-foe'), `-${result.dealt}`, 'dmg-out');
+      if (result.dealt) {
+        floatText(eventModal.querySelector('#cb-foe'), `-${result.dealt}`, 'dmg-out');
+        shotFx(eventModal.querySelector('#cb-you .cb-avatar'), eventModal.querySelector('#cb-foe .cb-avatar'), { hit: true, heavy: true, gun: !!state.weapon.ammoCapacity });
+      }
       if (result.result === 'win') playWin(); else if (result.result === 'surrendered') playLose(); else playTap();
       renderGame();
       combatStinger(eventModal, resultTitle, resultClass).then(() => {
@@ -869,6 +901,7 @@ function bindCombatButtons(): void {
     }
 
     renderCombat(eventOverlay, state);
+    hydrateScenes(eventModal);
     playRound(result, youBefore, foeBefore);
     if (state.gameOver) {
       playLose();
@@ -920,7 +953,7 @@ function skippableCount(includeCurrent: boolean): number {
 
 function viewOpts(includeCurrent: boolean): EventViewOptions {
   const remaining = skippableCount(includeCurrent);
-  return { index: batchSeen, total: batchTotal, skippable: remaining >= 2 ? remaining : 0 };
+  return { index: batchSeen, total: batchTotal, skippable: remaining >= 2 ? remaining : 0, city: state?.location.id };
 }
 
 async function closeAndNext(): Promise<void> {
@@ -981,8 +1014,9 @@ function processEventQueue(): void {
   } else {
     if (event.choices?.length) currentEvent = event;
     renderEvent(eventOverlay, event, viewOpts(!!event.choices?.length));
-    if (event.type === 'milestone') playWin(); else playAlert();
+    if (event.type === 'milestone') { playWin(); confetti(); } else playAlert();
   }
+  hydrateScenes(eventModal);
   animateEventIn(eventOverlay, eventModal);
   renderGame(); // saves the pending decision
 
@@ -1004,14 +1038,20 @@ function processEventQueue(): void {
       if (outcome.events?.length) { eventQueue.unshift(...outcome.events); batchTotal += outcome.events.length; }
       renderGame();
       if (outcome.tone === 'good') playSell(); else if (outcome.tone === 'bad') playLose();
+      // A storyline's last chapter gets its ending called out on the outcome card
+      const arc = event.arc ? getArc(event.arc.id) : undefined;
+      const progress = arc ? state.director?.arcs?.[arc.id] : undefined;
+      const ending = arc && progress?.status === 'done' && progress.ending ? arc.endings[progress.ending] : undefined;
+      if (arc && ending) { confetti([arc.color, '#ffffff', '#ffd60a'], 70); playWin(); }
       swapCard(eventModal, () => {
-        renderOutcome(eventOverlay, event, label, outcome, viewOpts(false));
+        renderOutcome(eventOverlay, event, label, outcome, { ...viewOpts(false), ending: arc && ending ? { arc: arc.title, title: ending.title, perk: ending.perk, tone: ending.tone } : undefined });
+        hydrateScenes(eventModal);
         eventModal.querySelector('#btn-skip-rest')?.addEventListener('click', () => skipRest(false), { once: true });
         eventModal.querySelector('#btn-dismiss-event')?.addEventListener('click', () => {
           // Straight into the fight without closing the overlay
           if (eventQueue[0]?.type === 'combat' && state?.combat && !state.gameOver) {
             eventQueue.shift(); batchSeen++;
-            swapCard(eventModal, () => { renderCombat(eventOverlay, state!); bindCombatButtons(); playAlert(); });
+            swapCard(eventModal, () => { renderCombat(eventOverlay, state!); hydrateScenes(eventModal); bindCombatButtons(); playAlert(); });
             return;
           }
           closeAndNext();
@@ -1029,7 +1069,8 @@ if (location.hostname === 'localhost') {
     // Fire a story event by id, e.g. __DRUGWARZ_DEBUG__.story('night_robbery')
     story: (id) => {
       if (!state) return;
-      const ev = fireStorylet(state, id);
+      // force: winds a storyline to the right chapter instead of refusing
+      const ev = fireStorylet(state, id, undefined, true);
       if (!ev) { showToast(toastContainer, `Story "${id}" can't fire right now.`, 'error'); return; }
       enqueue([ev]);
       processEventQueue();

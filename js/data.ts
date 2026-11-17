@@ -2194,6 +2194,10 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     content: `Most nights the city throws something at you: a deal that's too good, a door kicked in, a plug asking a favor, a reporter, a contract on your head. Each choice shows its odds or cost. Some decisions come back days later. When several pile up, "Skip" answers the rest with the safe option. Overnight news that needs no answer lands in one Morning Report.`,
   },
   {
+    title: 'Storylines',
+    content: `Some people keep coming back: a kid on a bike, a detective who can't be bought, your sister, a chemist, a rival in a better suit. Each has a storyline of four or five chapters, a few days apart, and how it ends depends on what you chose. Endings can leave something behind for the rest of the run: faster healing, cooler heat, cheaper laundering, a crew member who never runs. The Story tab keeps the journal. Up to three storylines run at once.`,
+  },
+  {
     title: 'The Feed',
     content: `Tap the phone in the top bar (or the latest line on the Market) to open your burner: everything that's happened, newest first, grouped by day, with filters for money, danger and business. A red badge counts what you haven't read. On a wide screen it stays open beside the game.`,
   },

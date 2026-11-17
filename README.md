@@ -140,9 +140,14 @@ DrugWarzAI/
 │   ├── ui.ts                  # UI rendering — all screens, tabs, overlays, and charts
 │   ├── data.ts                # Game data — drugs, locations, weapons, dealers, events, coords
 │   ├── types.ts               # TypeScript type definitions
-│   ├── animations.ts          # anime.js integration, particles, procedural audio
+│   ├── animations.ts          # anime.js integration, procedural audio
 │   ├── i18n.ts                # In-browser UI translation (+ i18n-de/es/pt/fr.ts)
 │   ├── storylets.ts           # Story events (scenes, choices, follow-ups)
+│   ├── arcs.ts                # Storylines: chapters about recurring characters, with endings
+│   ├── story-kit.ts           # Shapes and helpers shared by storylets and arcs
+│   ├── paint.ts               # Drawing kit: skylines, rain, neon, silhouettes, cars, water
+│   ├── scenes.ts              # The pictures: story scenes, city skylines, title backdrop
+│   ├── fx.ts                  # Cash bursts, confetti, fight tracers and sparks
 │   ├── icons.ts               # Inline SVG icon set
 │   └── __tests__/             # Test suites (bun:test)
 │       ├── game-*.test.ts     # Unit tests (combat, trading, travel, finance, events, etc.)
@@ -202,7 +207,7 @@ bun run dev
 # Production build
 bun run build
 
-# Run tests (430+ unit and simulation tests)
+# Run tests (450+ unit and simulation tests)
 bun test
 
 # Browser tests (game + website)
