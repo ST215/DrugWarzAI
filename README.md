@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://drugwarz.pages.dev">
+  <a href="https://drugwarz.st215.workers.dev">
     <img src="assets/og-image.jpg" alt="Drug Warz AI" width="720">
   </a>
 </p>
@@ -8,12 +8,12 @@
 
 <p align="center">
   <strong>Buy Low. Sell High. Survive.</strong><br>
-  A modern browser reimagining of the classic <a href="https://drugwarz.pages.dev/history/">Drug Wars</a> game.<br>
+  A modern browser reimagining of the classic <a href="https://drugwarz.st215.workers.dev/history/">Drug Wars</a> game.<br>
   Zero frameworks. Pure JavaScript. No installs.
 </p>
 
 <p align="center">
-  <a href="https://drugwarz.pages.dev"><img src="https://img.shields.io/badge/Play%20Now-drugwarz.pages.dev-4a9eff?style=for-the-badge" alt="Play Now"></a>
+  <a href="https://drugwarz.st215.workers.dev"><img src="https://img.shields.io/badge/Play%20Now-drugwarz.st215.workers.dev-4a9eff?style=for-the-badge" alt="Play Now"></a>
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@ Drug Warz AI is a free, open-source browser game inspired by the 1984 DOS classi
 
 The entire game runs client-side with zero backend. Your save data lives in your browser's LocalStorage. The codebase is intentionally minimal: TypeScript modules, one animation library, and pure CSS. The travel map is a real CartoDB Dark Matter cartographic map with hand-mapped city coordinates. 304 automated tests (unit + simulation) keep the game engine stable.
 
-**[Play it live at drugwarz.pages.dev](https://drugwarz.pages.dev)**
+**[Play it live at drugwarz.st215.workers.dev](https://drugwarz.st215.workers.dev)**
 
 ---
 
@@ -284,7 +284,7 @@ ISC
 ---
 
 <p align="center">
-  <a href="https://drugwarz.pages.dev">
+  <a href="https://drugwarz.st215.workers.dev">
     <img src="https://img.shields.io/badge/Play%20Drug%20Warz-4a9eff?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHRleHQgeT0iMTgiIGZvbnQtc2l6ZT0iMTgiPvCfjrI8L3RleHQ+PC9zdmc+&logoColor=fff" alt="Play Drug Warz">
   </a>
 </p>

@@ -1,0 +1,19 @@
+{
+	// Cloudflare Worker for drugwarz.st215.workers.dev. Moved from Cloudflare Pages on 2026-11-30.
+	// Static site from ./dist; worker/index.js answers /api/visits (the homepage visit counter).
+	// Push to main deploys it (Workers Builds); any other branch gets a preview link.
+	// Optional secrets: GOATCOUNTER_TOKEN, CF_ANALYTICS_TOKEN (npx wrangler secret put NAME).
+	"account_id": "1ad5362b60e93688abafac843ca44c6d",
+	"name": "drugwarz",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-11-30",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "404-page",
+		"html_handling": "auto-trailing-slash",
+		"run_worker_first": ["/api/*"]
+	},
+	"observability": { "enabled": true },
+	"preview_urls": true
+}

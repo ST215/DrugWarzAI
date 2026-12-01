@@ -9,7 +9,7 @@
     "dev": "bun run compile && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & astro dev)",
     "build": "bun run compile && astro build",
     "preview": "astro preview --port 8080",
-    "deploy": "bun run build && wrangler pages deploy dist --project-name drugwarz --branch main",
+    "deploy": "bun run build && npx wrangler deploy",
     "screenshots": "bun tools/screenshots.ts",
     "test": "bun test",
     "test:watch": "bun test --watch",

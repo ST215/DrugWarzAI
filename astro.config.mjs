@@ -6,7 +6,7 @@ import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 
 export default defineConfig({
-  site: 'https://drugwarz.pages.dev',
+  site: 'https://drugwarz.st215.workers.dev',
   trailingSlash: 'ignore',
   build: { format: 'directory' },
   // host: true so phones on the same Wi-Fi can open the dev server

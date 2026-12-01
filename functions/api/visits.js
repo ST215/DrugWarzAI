@@ -11,7 +11,7 @@
 // Cloudflare only has data from the day its beacon went in, so it starts lower.
 const SITE = 'https://drugwarz.goatcounter.com';
 const CF_ACCOUNT = '1ad5362b60e93688abafac843ca44c6d';
-const CF_HOST = 'drugwarz.pages.dev';
+const CF_HOST = 'drugwarz.st215.workers.dev';
 const CF_SINCE = Date.parse('2026-10-16T00:00:00Z'); // Web Analytics beacon added
 const DAY = 86400000;
 
